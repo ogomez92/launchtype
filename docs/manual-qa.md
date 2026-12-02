@@ -55,6 +55,23 @@ behavioral reference: when in doubt, compare side by side on the same data.
       first with their size ("Name, 12.5 GB"); typing searches names only;
       Enter opens Steam's uninstall confirmation, and cancelling it there
       leaves the game installed
+- [ ] In `,`, `;` and `)` every game row ends in its app ID, after any
+      shortcut and size ("Portal 2(p2), app ID 620"), and a long name is
+      read whole, not clipped at 40 characters
+- [ ] Uninstall apps (`(`): startup reads nothing; entering announces the
+      mode, shows "Finding the installed apps", then announces "N apps
+      installed" and lists them largest first ("Name, 8.3 GB"), Store apps
+      included and Steam games left out
+- [ ] `(` sort dropdown: shown only in this mode; Name, Install date and
+      Publisher reorder the list (the last two add the date or publisher to
+      each row); the choice survives a restart
+- [ ] `(` Enter on a desktop program: the window hides and its own
+      uninstaller comes up (an MSI one asks "Are you sure…?" directly);
+      cancelling it leaves the program; the next visit reloads the list
+- [ ] `(` Enter on a Store app: a Yes/No question first; No keeps it, Yes
+      removes it, announces "Name uninstalled" and drops it from the list
+- [ ] `(` macOS: bundles in /Applications are listed with sizes; Yes moves the
+      bundle to the Trash
 - [ ] Applications: `@` announces the mode and lists what the Start Menu lists
       (Windows: desktop programs, Store apps and the synthesised entries like
       Task Manager; macOS: what Launchpad shows)

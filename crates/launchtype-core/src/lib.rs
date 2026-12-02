@@ -31,6 +31,7 @@ pub mod steam;
 pub mod storage;
 pub mod timers;
 pub mod totp;
+pub mod uninstall;
 pub mod units;
 pub mod vault;
 pub mod vault_blob;

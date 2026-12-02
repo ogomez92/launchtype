@@ -15,6 +15,7 @@ mod shell;
 mod speech;
 mod ssh_flows;
 mod steam_flows;
+mod uninstall_flows;
 mod vault_flows;
 
 use std::path::PathBuf;
@@ -170,6 +171,7 @@ fn main() {
         steam_shortcuts,
         app_shortcuts,
         sounds.clone(),
+        launchtype_core::uninstall::UninstallSort::from_key(&settings.settings.uninstall_sort),
     );
     controller.reload_snippets();
 

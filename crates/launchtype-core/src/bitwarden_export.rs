@@ -462,7 +462,7 @@ mod tests {
     #[test]
     fn a_password_protected_export_opens_with_its_password() {
         let items = protected().unlock("correct horse").expect("the right password opens it");
-        assert_eq!(names(&items), ["GitHub (oriol)", "GitHub (oriol) (code)"]);
+        assert_eq!(names(&items), ["GitHub (alice)", "GitHub (alice) (code)"]);
     }
 
     #[test]

@@ -4196,3 +4196,91 @@ msgstr "Sin confirmar: Launchtype no tiene permiso para leer esa ruta."
 #: crates/launchtype-services/src/check.rs
 msgid "Could not confirm: {reason}"
 msgstr "Sin confirmar: {reason}"
+
+#: crates/launchtype-app/src/shell.rs
+msgid "uninstall apps mode, press enter on an app to uninstall it"
+msgstr "modo de desinstalar aplicaciones, pulsa intro en una aplicación para desinstalarla"
+
+#: crates/launchtype-app/src/shell.rs
+msgid "Uninstall apps"
+msgstr "Desinstalar aplicaciones"
+
+#: crates/launchtype-app/src/shell.rs
+msgid "Sort apps by:"
+msgstr "Ordenar aplicaciones por:"
+
+#: crates/launchtype-app/src/shell.rs
+msgid "Size, largest first"
+msgstr "Tamaño, los más grandes primero"
+
+#: crates/launchtype-app/src/shell.rs
+msgid "Name"
+msgstr "Nombre"
+
+#: crates/launchtype-app/src/shell.rs
+msgid "Install date, newest first"
+msgstr "Fecha de instalación, las más recientes primero"
+
+#: crates/launchtype-app/src/shell.rs
+msgid "Publisher"
+msgstr "Editor"
+
+#: crates/launchtype-app/src/controller.rs
+msgid "Finding the installed apps"
+msgstr "Buscando las aplicaciones instaladas"
+
+#: crates/launchtype-app/src/controller.rs
+msgid "Reload the list of installed apps"
+msgstr "Volver a cargar la lista de aplicaciones instaladas"
+
+#: crates/launchtype-app/src/controller.rs
+msgid "installed {date}"
+msgstr "instalada {date}"
+
+#: crates/launchtype-app/src/shell.rs
+msgid "app ID {appid}"
+msgstr "ID de aplicación {appid}"
+
+#: crates/launchtype-app/src/uninstall_flows.rs
+msgid "Still finding the installed apps"
+msgstr "Todavía buscando las aplicaciones instaladas"
+
+#: crates/launchtype-app/src/uninstall_flows.rs
+msgid "{count} apps installed"
+msgstr "{count} aplicaciones instaladas"
+
+#: crates/launchtype-app/src/uninstall_flows.rs
+msgid "Move {name} to the Trash? It can be put back from there."
+msgstr "¿Mover {name} a la Papelera? Se puede recuperar desde allí."
+
+#: crates/launchtype-app/src/uninstall_flows.rs
+msgid "Uninstall {name}? Windows removes it straight away, without asking again."
+msgstr "¿Desinstalar {name}? Windows la quita en el acto, sin volver a preguntar."
+
+#: crates/launchtype-app/src/uninstall_flows.rs
+msgid "Uninstalling {name}"
+msgstr "Desinstalando {name}"
+
+#: crates/launchtype-app/src/uninstall_flows.rs
+msgid "{name} uninstalled"
+msgstr "{name} desinstalada"
+
+#: crates/launchtype-app/src/uninstall_flows.rs
+msgid "Could not uninstall {name}: {reason}"
+msgstr "No se pudo desinstalar {name}: {reason}"
+
+#: crates/launchtype-app/src/dialogs.rs
+msgid "Uninstall"
+msgstr "Desinstalar"
+
+#: crates/launchtype-services/src/uninstall.rs
+msgid "{program} was not found"
+msgstr "No se encontró {program}"
+
+#: crates/launchtype-services/src/uninstall.rs
+msgid "Windows refused to start the uninstaller, or the administrator prompt was cancelled"
+msgstr "Windows no dejó arrancar el desinstalador, o se canceló el aviso de administrador"
+
+#: crates/launchtype-services/src/uninstall.rs
+msgid "Windows could not start {program} (error {code})"
+msgstr "Windows no pudo arrancar {program} (error {code})"

@@ -80,6 +80,10 @@ pub struct Settings {
     pub ai_model: String,
     /// Commands mode sort order: false = last modified (default), true = by uses.
     pub command_sort_by_uses: bool,
+    /// Uninstall apps mode (`(`) sort order, as
+    /// [`crate::uninstall::UninstallSort::key`] writes it. A string so that an
+    /// order this version does not know falls back to size.
+    pub uninstall_sort: String,
     /// UI language: `"system"` follows the OS locale, otherwise a catalog code
     /// such as `"en"` or `"es"`. Applied at startup.
     pub language: String,
@@ -139,6 +143,7 @@ impl Default for Settings {
             date_format: DATE_FORMAT_US.to_string(),
             ai_model: DEFAULT_AI_MODEL.to_string(),
             command_sort_by_uses: false,
+            uninstall_sort: crate::uninstall::UninstallSort::Size.key().to_string(),
             language: LANGUAGE_SYSTEM.to_string(),
             commands_file: DEFAULT_COMMANDS_FILE.to_string(),
             ssh_host: String::new(),
@@ -331,6 +336,7 @@ mod tests {
         let path = dir.path().join("settings.json");
         let mut store = SettingsStore::load(&path);
         store.settings.command_sort_by_uses = true;
+        store.settings.uninstall_sort = "date".into();
         store.settings.steam_library = r"D:\SteamLibrary\steamapps".into();
         store.save().unwrap();
 

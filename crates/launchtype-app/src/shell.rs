@@ -11,6 +11,7 @@ use launchtype_core::mode::UiMode;
 use launchtype_core::query;
 use launchtype_core::settings::SettingsStore;
 use launchtype_core::snippet_vars::{self, Ask};
+use launchtype_core::uninstall::UninstallSort;
 use launchtype_services::poller::ClipboardPoller;
 use launchtype_services::runner::run_command;
 use launchtype_services::scheduler::Scheduler;
@@ -50,6 +51,10 @@ pub struct Shell {
     pub edit: TextCtrl,
     sort_label: StaticText,
     sort_choice: Choice,
+    /// The same kind of control for `(` mode, sorting the installed programs
+    /// instead. A control of its own, so its label names what it sorts.
+    uninstall_sort_label: StaticText,
+    uninstall_sort_choice: Choice,
     /// Commands-mode only, like the sort control: opens a terminal at the
     /// folder the focused command's arguments point at.
     terminal_button: Button,
@@ -161,6 +166,23 @@ pub fn build_shell(
     sort_sizer.add(&sort_choice, 0, SizerFlag::All, 0);
     sizer.add_sizer(&sort_sizer, 0, SizerFlag::All, 0);
 
+    // `(` mode's sort order, in the same place; only shown in that mode.
+    let uninstall_sort_sizer = BoxSizer::builder(Orientation::Horizontal).build();
+    let uninstall_sort_label = StaticText::builder(&panel).with_label(&tr("Sort apps by:")).build();
+    let uninstall_sort_choice = Choice::builder(&panel).build();
+    uninstall_sort_choice.set_name(&tr("Sort apps by:"));
+    for sort in UninstallSort::ALL {
+        uninstall_sort_choice.append(&uninstall_sort_name(sort));
+    }
+    uninstall_sort_choice.set_selection(
+        UninstallSort::from_key(&settings.settings.uninstall_sort).index() as u32,
+    );
+    uninstall_sort_label.show(false);
+    uninstall_sort_choice.show(false);
+    uninstall_sort_sizer.add(&uninstall_sort_label, 0, SizerFlag::All, 0);
+    uninstall_sort_sizer.add(&uninstall_sort_choice, 0, SizerFlag::All, 0);
+    sizer.add_sizer(&uninstall_sort_sizer, 0, SizerFlag::All, 0);
+
     let button_sizer = BoxSizer::builder(Orientation::Horizontal).build();
     let add_button = Button::builder(&panel).with_label(&tr("&Add...")).build();
     let edit_button = Button::builder(&panel).with_label(&tr("&Edit...")).build();
@@ -196,6 +218,8 @@ pub fn build_shell(
         edit,
         sort_label,
         sort_choice,
+        uninstall_sort_label,
+        uninstall_sort_choice,
         terminal_button,
         copy_args_button,
         list,
@@ -233,9 +257,9 @@ pub fn build_shell(
 fn bind_events(shell: &SharedShell, buttons: [Button; 13]) {
     let [add_button, edit_button, copy_button, delete_button, copy_args_button, terminal_button, snippets_button, run_button, modes_button, help_button, settings_button, merge_button, exit_button] =
         buttons;
-    let (frame, edit, list, panel, sort_choice) = {
+    let (frame, edit, list, panel, sort_choice, uninstall_sort_choice) = {
         let s = shell.borrow();
-        (s.frame, s.edit, s.list, s.panel, s.sort_choice)
+        (s.frame, s.edit, s.list, s.panel, s.sort_choice, s.uninstall_sort_choice)
     };
 
     {
@@ -289,6 +313,20 @@ fn bind_events(shell: &SharedShell, buttons: [Button; 13]) {
                 let by_uses = s.sort_choice.get_selection() == Some(1);
                 s.controller.sort_by_uses = by_uses;
                 s.settings.settings.command_sort_by_uses = by_uses;
+                let _ = s.settings.save();
+            }
+            update_list(&shell);
+        });
+    }
+    {
+        let shell = shell.clone();
+        uninstall_sort_choice.on_selection_changed(move |_| {
+            {
+                let mut s = shell.borrow_mut();
+                let index = s.uninstall_sort_choice.get_selection().unwrap_or(0);
+                let sort = UninstallSort::from_index(index as usize);
+                s.controller.set_uninstall_sort(sort);
+                s.settings.settings.uninstall_sort = sort.key().to_string();
                 let _ = s.settings.save();
             }
             update_list(&shell);
@@ -670,6 +708,7 @@ fn bind_events(shell: &SharedShell, buttons: [Button; 13]) {
     bind_hide_on_escape(shell, &edit);
     bind_hide_on_escape(shell, &list);
     bind_hide_on_escape(shell, &sort_choice);
+    bind_hide_on_escape(shell, &uninstall_sort_choice);
     for button in [
         &add_button, &edit_button, &copy_button, &delete_button, &copy_args_button,
         &terminal_button, &snippets_button, &run_button, &modes_button, &help_button,
@@ -873,8 +912,19 @@ pub fn update_list(shell: &SharedShell) {
     // filter the list, and its first character must not be read as a mode
     // trigger — plenty of searches start with `?` or `@`. Its own sound says
     // which of the two the input field is doing.
-    if s.pending_query.is_some() {
+    if let Some(pending) = &s.pending_query {
         s.sounds.play("typequery");
+        // A calendar day says its weekday as soon as what is typed makes one.
+        if crate::calendar_flows::is_calendar_query(&pending.item.kind) {
+            let day_first = s.settings.settings.day_first();
+            if let Some(weekday) = crate::calendar_flows::typed_weekday(
+                pending.answers.len(),
+                &s.edit.get_value(),
+                day_first,
+            ) {
+                speak_now(&weekday, true);
+            }
+        }
         return;
     }
 
@@ -897,6 +947,12 @@ pub fn update_list(shell: &SharedShell) {
         s.sort_label.show(show_commands_only);
         s.sort_choice.show(show_commands_only);
         s.terminal_button.show(show_commands_only);
+        s.panel.layout();
+    }
+    let show_uninstall_sort = s.mode == UiMode::UninstallApps;
+    if s.uninstall_sort_choice.is_shown() != show_uninstall_sort {
+        s.uninstall_sort_label.show(show_uninstall_sort);
+        s.uninstall_sort_choice.show(show_uninstall_sort);
         s.panel.layout();
     }
 
@@ -930,11 +986,24 @@ pub fn update_list(shell: &SharedShell) {
             | ItemKind::Checked
             // The size comes last, and a long name would clip it away.
             | ItemKind::SteamUninstall { .. }
-            | ItemKind::SteamMissingAction { .. } => item.name.clone(),
+            | ItemKind::UninstallApp { .. }
+            | ItemKind::UninstallAction { .. }
+            | ItemKind::SteamMissingAction { .. }
+            // Game names run long, and the appid follows them.
+            | ItemKind::Steam { .. }
+            | ItemKind::SteamInstall { .. } => item.name.clone(),
             _ => item.name.chars().take(40).collect(),
         };
         if !item.shortcut.is_empty() {
             label.push_str(&format!("({})", item.shortcut));
+        }
+        // Last, so the name is heard first and the number only by whoever
+        // waits for it.
+        if let ItemKind::Steam { appid } | ItemKind::SteamInstall { appid } | ItemKind::SteamUninstall { appid } =
+            &item.kind
+        {
+            label.push_str(", ");
+            label.push_str(&format_args(&tr("app ID {appid}"), &[("appid", Arg::Str(appid))]));
         }
         s.list.append(&label);
     }
@@ -978,6 +1047,7 @@ enum ModeEntry {
     Vault,
     GoogleCalendar,
     SteamNotInstalled,
+    UninstallApps,
 }
 
 /// Apply a mode change on an already-borrowed shell: announce it, run the
@@ -1014,6 +1084,13 @@ fn apply_mode_switch(s: &mut Shell, new_mode: UiMode) -> ModeEntry {
         UiMode::Vault => entry = ModeEntry::Vault,
         UiMode::GoogleCalendar => entry = ModeEntry::GoogleCalendar,
         UiMode::SteamNotInstalled => entry = ModeEntry::SteamNotInstalled,
+        // Loaded on a background thread, and only when there is nothing
+        // current to show: the first visit, or after an uninstall has run.
+        // The "finding" row goes up now, with the rest of the switch.
+        UiMode::UninstallApps if s.controller.uninstall_needs_load() => {
+            s.controller.uninstall = crate::controller::UninstallState::Loading;
+            entry = ModeEntry::UninstallApps;
+        }
         _ => {}
     }
     s.mode = new_mode;
@@ -1030,6 +1107,7 @@ fn finish_entry(shell: &SharedShell, entry: ModeEntry) {
         ModeEntry::Vault => crate::vault_flows::enter_vault_mode(shell),
         ModeEntry::GoogleCalendar => crate::calendar_flows::enter_calendar_mode(shell),
         ModeEntry::SteamNotInstalled => crate::steam_flows::enter_mode(shell),
+        ModeEntry::UninstallApps => crate::uninstall_flows::enter_mode(shell),
     }
 }
 
@@ -1054,6 +1132,16 @@ fn copy_args_label(mode: UiMode) -> String {
     }
 }
 
+/// How the `(` mode's dropdown names a sort order.
+fn uninstall_sort_name(sort: UninstallSort) -> String {
+    match sort {
+        UninstallSort::Size => tr("Size, largest first"),
+        UninstallSort::Name => tr("Name"),
+        UninstallSort::InstallDate => tr("Install date, newest first"),
+        UninstallSort::Publisher => tr("Publisher"),
+    }
+}
+
 /// The spoken sentence announced on entering a mode.
 fn mode_announcement(mode: UiMode) -> String {
     match mode {
@@ -1068,6 +1156,7 @@ fn mode_announcement(mode: UiMode) -> String {
             tr("uninstall Steam games mode, largest first, press enter on a game to uninstall it")
         }
         UiMode::Apps => tr("applications mode, type the name of a program to launch it"),
+        UiMode::UninstallApps => tr("uninstall apps mode, press enter on an app to uninstall it"),
         UiMode::Screenshots => tr("screenshots mode"),
         UiMode::Timers => tr("timers mode"),
         UiMode::Alarms => tr("alarms mode"),
@@ -1133,6 +1222,7 @@ fn mode_name(mode: UiMode) -> String {
         UiMode::SteamNotInstalled => tr("Steam games not installed"),
         UiMode::SteamUninstall => tr("Uninstall Steam games"),
         UiMode::Apps => tr("Applications"),
+        UiMode::UninstallApps => tr("Uninstall apps"),
         UiMode::Screenshots => tr("Screenshots"),
         UiMode::Timers => tr("Timers"),
         UiMode::Alarms => tr("Alarms"),
@@ -1350,6 +1440,12 @@ pub fn run_clicked(shell: &SharedShell) {
         ItemKind::CalendarEvent { .. } => speak_now(&item.name, true),
         ItemKind::CalendarAction { action } => crate::calendar_flows::run_action(shell, action),
         ItemKind::SteamMissingAction { action } => crate::steam_flows::run_action(shell, action),
+        ItemKind::UninstallAction { action } => crate::uninstall_flows::run_action(shell, action),
+        // A Store app or a bundle goes without the program asking, so it is
+        // asked about here, and the window stays up to hear how it went.
+        ItemKind::UninstallApp { target } if target.needs_confirmation() => {
+            crate::uninstall_flows::remove_after_asking(shell, &item.id, target)
+        }
         // A region: crop it out of the last screenshot, copy the crop, and
         // describe it. Keep the window open so more regions can be chosen.
         ItemKind::Region { r#box } => crate::ai_flows::crop_and_describe_region(shell, r#box),
@@ -1628,6 +1724,13 @@ fn run_hidden_action(shell: &SharedShell, item: &Item, kind: ItemKind) -> Result
         ItemKind::App { target } => {
             apps::launch(&target).map_err(|e| e.to_string())?;
             shell.borrow().sounds.play("run");
+        }
+        // The program's own uninstaller asks for confirmation before
+        // removing anything, and goes on after the launcher has hidden.
+        ItemKind::UninstallApp { target } => {
+            launchtype_services::uninstall::uninstall(&target).map_err(|e| e.to_string())?;
+            shell.borrow().sounds.play("run");
+            crate::uninstall_flows::mark_stale(shell);
         }
         _ => {}
     }

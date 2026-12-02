@@ -28,6 +28,9 @@ tokio = { version = "1", default-features = false, features = ["rt", "net", "tim
 
 [target.'cfg(windows)'.dependencies]
 windows = { version = "0.61", features = [
+    # Listing and removing Store apps for `(` mode (see uninstall.rs).
+    "ApplicationModel",
+    "Management_Deployment",
     "Win32_Devices_FunctionDiscovery",
     "Win32_Foundation",
     "Win32_Media_Audio",
@@ -47,6 +50,8 @@ windows = { version = "0.61", features = [
 # `#[interface]` declares IPolicyConfig, which the windows crate has no
 # binding for, and the macro expands to paths under `windows_core`.
 windows-core = "0.61"
+# Reading the uninstall entries in the registry for `(` mode (see uninstall.rs).
+winreg = "0.55"
 
 # Listing and switching sound devices, and sounding a test tone through one,
 # for `{` and `}` modes (see audio_devices.rs).

@@ -101,7 +101,8 @@ pub fn date_hint(today: NaiveDate, day_first: bool) -> String {
     )
 }
 
-fn weekday_name(weekday: Weekday) -> String {
+/// The weekday's name on its own, as said while a day is being typed.
+pub fn weekday_name(weekday: Weekday) -> String {
     match weekday {
         Weekday::Mon => tr("Monday"),
         Weekday::Tue => tr("Tuesday"),

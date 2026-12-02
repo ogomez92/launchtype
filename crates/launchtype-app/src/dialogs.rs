@@ -2214,6 +2214,12 @@ pub fn confirm_vault_delete(parent: &Frame, name: &str) -> bool {
     )
 }
 
+/// Confirm removing a program that would otherwise go without being asked
+/// about (a Store app, an application bundle).
+pub fn confirm_uninstall(parent: &Frame, question: &str) -> bool {
+    question_box(parent, question, &tr("Uninstall"))
+}
+
 /// Ask what to crop out of the next screenshot; `None` when the user cancels.
 ///
 /// The request used to be typed into the launcher's own input field, so the

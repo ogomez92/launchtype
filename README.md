@@ -365,6 +365,10 @@ The account is the one that last signed in to the Steam your library belongs to,
 
 A game counts as installed when its appmanifest is in the configured library or in any other library Steam's `libraryfolders.vdf` lists, so games on a second drive are not offered again. Steam only shares the list of an account whose game details are public, or with that account's own key.
 
+### Uninstall Steam games
+
+Typing `)` (closing parenthesis) lists the Steam games installed in any of Steam's libraries, largest first, each with the space it takes (`Portal 2, 12.5 GB`). The size is the one Steam records in the game's appmanifest, so nothing is measured on disk and the list appears at once. Enter on a game opens Steam's own uninstall confirmation for it (`steam://uninstall/<appid>`); nothing is deleted until you confirm there. Typing searches the game names.
+
 To go back to commands mode, press the period key (.).
 
 ## Applications
@@ -387,6 +391,26 @@ With hundreds of programs installed, a short search can still leave a dozen rows
 The scan runs each time you enter the mode — a program installed this morning is there without restarting Launchtype — and takes a few hundred milliseconds, which happens while the mode announcement is still being spoken.
 
 The Copy Args button becomes "Copy program file (Alt+O)" here, and copies the path to the selected app's executable — handy for turning something you found with `@` into a saved command. On Windows the path is whatever the Applications folder records the entry as pointing at, so it works for programs whose identity gives nothing away: Firefox is listed under the opaque id `308046B0AF4A39CB` and still yields `C:\Program Files\Mozilla Firefox\firefox.exe`. Store and other packaged apps have no such path — Windows starts them by identity, and their files live in a locked-down `WindowsApps` folder under a name that changes with every update — so those say "This app has no program file to copy" instead. On macOS the path is the `.app` bundle, which is what a Mac means by the application.
+
+To go back to commands mode, press the period key (.).
+
+## Uninstall apps
+
+Typing `(` (opening parenthesis) lists every program installed on this machine, largest first, each with the space it takes (`Visual Studio Community 2026, 8.3 GB`), and Enter on one starts its removal. Typing searches the program names.
+
+Nothing is read at startup, or until you enter the mode. The list is loaded in the background then, with a "Finding the installed apps" row standing in for it meanwhile (about a second), and the number of apps is announced once it is there. It is kept for later visits, and loaded again after an uninstall has run, or when you press Enter on "Reload the list of installed apps" at the end of it.
+
+Where the list comes from:
+
+- **Windows**: the programs Settings lists under Installed apps. That is the uninstall entries in the registry (for every user, 64- and 32-bit, and for you alone), plus the Microsoft Store apps installed for you. Updates, hidden system components and parts of Windows are left out, and so are Steam games, which `)` handles. The size is the one the program recorded when it was installed; for a program that recorded none, its install folder is measured instead.
+- **macOS**: the application bundles in `/Applications` and `~/Applications` (one level into their subfolders), each measured on disk.
+
+What Enter does:
+
+- A desktop program's own uninstaller is started, the same one Settings starts, and it asks before removing anything. A Windows Installer (MSI) program goes straight to the "Are you sure you want to uninstall this product?" question rather than the change/repair wizard. The window hides, and an uninstaller that needs administrator rights brings up the UAC prompt.
+- A Store app, or a Mac application, is removed by the system without a question, so Launchtype asks first. Yes removes it (on a Mac, moves it to the Trash, where it can be put back from) and says when it is done.
+
+The "Sort apps by" dropdown after the list, shown only in this mode like the sort in commands mode, orders the list by size (largest first, the default), name, install date (newest first) or publisher. Sorted by install date or publisher, each row also says its date or publisher, so you hear why it is where it is. The choice is remembered.
 
 To go back to commands mode, press the period key (.).
 
@@ -698,10 +722,6 @@ When adding or editing a command you can tick the "Run as administrator" checkbo
 
 ## Copying command arguments
 
-### Uninstall Steam games
-
-Typing `)` (closing parenthesis) lists the Steam games installed in any of Steam's libraries, largest first, each with the space it takes (`Portal 2, 12.5 GB`). The size is the one Steam records in the game's appmanifest, so nothing is measured on disk and the list appears at once. Enter on a game opens Steam's own uninstall confirmation for it (`steam://uninstall/<appid>`); nothing is deleted until you confirm there. Typing searches the game names.
-
 Select a command in the list and press `Alt+O` (or use the Copy Args button) to copy that command's arguments to the clipboard. Useful for commands that store URLs or long argument strings you want to grab quickly.
 
 ## Mode Switching Summary
@@ -717,6 +737,7 @@ The app has several modes, each accessed by typing a special character in the in
 | `;` | Steam not installed | Install the games your Steam account owns that are not installed |
 | `)` | Uninstall Steam games | Uninstall installed Steam games, largest first |
 | `@` | Applications | Launch any program installed on this machine |
+| `(` | Uninstall apps | Uninstall installed programs, largest first, or by name, install date or publisher |
 | `'` | Screenshots | Capture, describe or crop a window or the full screen |
 | `[` | Timers | Count down for X minutes (one-shot or repeating), or sound every so often as a stopwatch |
 | `]` | Alarms | Fire at a time of day (24-hour) |

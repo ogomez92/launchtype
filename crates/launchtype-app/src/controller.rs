@@ -16,6 +16,7 @@ use launchtype_core::i18n::{fold, format_args, tr, Arg};
 use launchtype_core::mode::UiMode;
 use launchtype_core::search::{exact_shortcut_match, fuzzy_search};
 use launchtype_core::stats::stats_labels;
+use launchtype_core::uninstall::{sort_programs, InstalledProgram, UninstallSort, UninstallTarget};
 use launchtype_core::units;
 use launchtype_core::vault::{EntryInfo, EntryKind, VaultSession};
 use launchtype_services::apps::scan_apps;
@@ -71,6 +72,21 @@ pub enum SteamMissingState {
     Failed(String),
 }
 
+/// Where `(` mode's programs stand. Measuring the ones that never recorded
+/// their size takes a second or so, so the list is loaded in the background
+/// on entering the mode, and says so meanwhile.
+#[derive(Debug, Clone, Default)]
+pub enum UninstallState {
+    #[default]
+    NotLoaded,
+    Loading,
+    Loaded(Vec<InstalledProgram>),
+}
+
+fn uninstall_action_item(name: String, action: &'static str) -> Item {
+    Item { name, shortcut: String::new(), id: String::new(), kind: ItemKind::UninstallAction { action } }
+}
+
 fn vault_action_item(name: String, action: &'static str) -> Item {
     Item { name, shortcut: String::new(), id: String::new(), kind: ItemKind::VaultAction { action } }
 }
@@ -105,6 +121,11 @@ pub enum ItemKind {
     SteamMissingAction { action: &'static str },
     /// An installed application, launched through whatever listed it.
     App { target: AppTarget },
+    /// An installed program in `(` mode; Enter starts its removal. The
+    /// item's id is the program's name alone, without the size.
+    UninstallApp { target: UninstallTarget },
+    /// A `(` row that does something: say it is still loading, or reload.
+    UninstallAction { action: &'static str },
     Screenshot { action: &'static str },
     Timer,
     Alarm,
@@ -165,6 +186,13 @@ pub struct ModeController {
     /// The installed games `)` offers to uninstall, largest first, scanned
     /// on entering the mode.
     steam_uninstall: Vec<launchtype_core::steam::InstalledGame>,
+    /// Every installed program `(` offers to uninstall, kept in `uninstall_sort`
+    /// order. Loaded on the first visit and after an uninstall has run.
+    pub uninstall: UninstallState,
+    pub uninstall_sort: UninstallSort,
+    /// An uninstaller has been started since the list was loaded, so the next
+    /// visit loads it again.
+    pub uninstall_stale: bool,
     /// Everything the OS says is installed. Refreshed on entering `@` and held
     /// for the keystrokes that follow — the scan costs a few hundred
     /// milliseconds, which is fine once per visit and not once per letter.
@@ -205,6 +233,7 @@ impl ModeController {
         steam_shortcuts: AppShortcutsStore,
         app_shortcuts: AppShortcutsStore,
         sounds: Arc<SoundPlayer>,
+        uninstall_sort: UninstallSort,
     ) -> Self {
         ModeController {
             commands,
@@ -220,6 +249,9 @@ impl ModeController {
             steam_shortcuts,
             steam_missing: SteamMissingState::NotSetUp,
             steam_uninstall: Vec::new(),
+            uninstall: UninstallState::NotLoaded,
+            uninstall_sort,
+            uninstall_stale: false,
             apps: Vec::new(),
             app_shortcuts,
             sounds,
@@ -266,6 +298,30 @@ impl ModeController {
         }
     }
 
+    /// Whether entering `(` has to load the programs: never loaded, or an
+    /// uninstaller has run since. Not while a load is already on its way.
+    pub fn uninstall_needs_load(&self) -> bool {
+        match self.uninstall {
+            UninstallState::NotLoaded => true,
+            UninstallState::Loading => false,
+            UninstallState::Loaded(_) => self.uninstall_stale,
+        }
+    }
+
+    /// Hold a freshly loaded list, in the order the dropdown asks for.
+    pub fn set_uninstall_programs(&mut self, mut programs: Vec<InstalledProgram>) {
+        sort_programs(&mut programs, self.uninstall_sort);
+        self.uninstall = UninstallState::Loaded(programs);
+        self.uninstall_stale = false;
+    }
+
+    pub fn set_uninstall_sort(&mut self, sort: UninstallSort) {
+        self.uninstall_sort = sort;
+        if let UninstallState::Loaded(programs) = &mut self.uninstall {
+            sort_programs(programs, sort);
+        }
+    }
+
     /// Rescan the installed applications, less the Steam games `,` mode owns.
     pub fn rescan_apps(&mut self) {
         self.apps = without_steam(scan_apps());
@@ -287,6 +343,7 @@ impl ModeController {
             UiMode::SteamNotInstalled => self.steam_missing_items(search),
             UiMode::SteamUninstall => self.steam_uninstall_items(search),
             UiMode::Apps => self.app_items(search),
+            UiMode::UninstallApps => self.uninstall_items(search),
             UiMode::Screenshots => self.screenshot_items(search),
             UiMode::Timers => self.timer_items(search),
             UiMode::Alarms => self.alarm_items(search),
@@ -521,6 +578,60 @@ impl ModeController {
                 kind: ItemKind::SteamUninstall { appid: installed.game.appid.clone() },
             })
             .collect()
+    }
+
+    /// Installed programs in the order the dropdown asks for, each with its
+    /// size, and with the install date or publisher too when that is what
+    /// the list is sorted by — the row should say why it is where it is.
+    /// Typing searches the names alone, so a digit never matches a size.
+    fn uninstall_items(&self, search: &str) -> Vec<Item> {
+        let programs: &[InstalledProgram] = match &self.uninstall {
+            UninstallState::Loaded(programs) => programs,
+            UninstallState::NotLoaded | UninstallState::Loading => {
+                return vec![uninstall_action_item(tr("Finding the installed apps"), "loading")];
+            }
+        };
+        let today = self.clock.now().date_naive();
+        let sort = self.uninstall_sort;
+        let label = |program: &InstalledProgram| {
+            let mut label = program.name.clone();
+            if let Some(size) = program.size {
+                label.push_str(", ");
+                label.push_str(&launchtype_core::steam::format_size(size));
+            }
+            match sort {
+                UninstallSort::InstallDate => {
+                    if let Some(date) = program.installed {
+                        label.push_str(", ");
+                        label.push_str(&format_args(
+                            &tr("installed {date}"),
+                            &[("date", Arg::Str(&launchtype_core::calendar::day_label(date, today)))],
+                        ));
+                    }
+                }
+                UninstallSort::Publisher if !program.publisher.is_empty() => {
+                    label.push_str(", ");
+                    label.push_str(&program.publisher);
+                }
+                _ => {}
+            }
+            label
+        };
+        let row = |program: &InstalledProgram| Item {
+            name: label(program),
+            shortcut: String::new(),
+            id: program.name.clone(),
+            kind: ItemKind::UninstallApp { target: program.target.clone() },
+        };
+        if !search.is_empty() {
+            let matches: Vec<&InstalledProgram> = programs.iter().collect();
+            let results = fuzzy_search(&fold(search), matches, |program| fold(&program.name));
+            self.sounds.play("type");
+            return results.into_iter().map(row).collect();
+        }
+        let mut rows: Vec<Item> = programs.iter().map(row).collect();
+        rows.push(uninstall_action_item(tr("Reload the list of installed apps"), "refresh"));
+        rows
     }
 
     /// Installed applications. Entering the mode has normally scanned already;

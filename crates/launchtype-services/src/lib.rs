@@ -25,6 +25,7 @@ pub mod ssh;
 pub mod steam;
 pub mod stores;
 pub mod transcribe;
+pub mod uninstall;
 pub mod vault;
 
 /// Shared User-Agent for every outbound HTTP request (same string as the

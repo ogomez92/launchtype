@@ -394,6 +394,26 @@ Aquí el botón Copiar Argumentos pasa a llamarse "Copiar archivo del programa (
 
 Para volver a comandos, pulsa la tecla punto (.).
 
+## Desinstalar aplicaciones
+
+Escribir `(` (apertura de paréntesis) lista todos los programas instalados en este equipo, los más grandes primero, cada uno con el espacio que ocupa (`Visual Studio Community 2026, 8.3 GB`), e Intro sobre uno empieza a desinstalarlo. Escribir busca por el nombre del programa.
+
+No se lee nada al arrancar, ni hasta que entras al modo. Entonces la lista se carga en segundo plano, con una fila "Buscando las aplicaciones instaladas" en su lugar mientras tanto (alrededor de un segundo), y cuando está lista se anuncia cuántas aplicaciones hay. Se guarda para las siguientes visitas, y se vuelve a cargar después de una desinstalación, o al pulsar Intro sobre "Volver a cargar la lista de aplicaciones instaladas", al final de la lista.
+
+De dónde sale la lista:
+
+- **Windows**: los programas que Configuración muestra en Aplicaciones instaladas. Es decir, las entradas de desinstalación del registro (para todos los usuarios, de 64 y 32 bits, y solo para ti), más las aplicaciones de la Microsoft Store instaladas para ti. Se dejan fuera las actualizaciones, los componentes ocultos del sistema y las partes de Windows, y también los juegos de Steam, de los que se encarga `)`. El tamaño es el que el programa apuntó al instalarse; si no apuntó ninguno, se mide su carpeta de instalación.
+- **macOS**: los paquetes de aplicación de `/Applications` y `~/Applications` (un nivel dentro de sus subcarpetas), cada uno medido en disco.
+
+Qué hace Intro:
+
+- En un programa de escritorio arranca su propio desinstalador, el mismo que arranca Configuración, y este pregunta antes de borrar nada. Un programa de Windows Installer (MSI) va directo a la pregunta "¿Está seguro de que desea desinstalar este producto?" en vez del asistente de modificar o reparar. La ventana se oculta, y un desinstalador que necesita permisos de administrador muestra el aviso de UAC.
+- Una aplicación de la Store, o una aplicación de Mac, la quita el sistema sin preguntar, así que Launchtype pregunta antes. Sí la desinstala (en un Mac, la mueve a la Papelera, desde donde se puede recuperar) y avisa cuando ha terminado.
+
+La lista desplegable "Ordenar aplicaciones por", detrás de la lista y visible solo en este modo, como la de ordenar en el modo comandos, ordena por tamaño (los más grandes primero, la opción por defecto), nombre, fecha de instalación (las más recientes primero) o editor. Al ordenar por fecha o por editor, cada fila dice también su fecha o su editor, para que se oiga por qué está donde está. La elección se recuerda.
+
+Para volver a comandos, pulsa la tecla punto (.).
+
 ## Capturas de pantalla
 
 El modo de capturas de pantalla se abre escribiendo ' (apóstrofo) en la caja. La ventana se oculta antes de capturar, así que Launchtype nunca sale en la imagen. Hay ocho acciones, cada una con un número como acceso abreviado:
@@ -717,6 +737,7 @@ La aplicación tiene varios modos, cada uno accesible escribiendo un carácter e
 | `;` | Steam no instalados | Instalar los juegos de tu cuenta de Steam que no están instalados |
 | `)` | Desinstalar juegos de Steam | Desinstalar juegos de Steam instalados, los más grandes primero |
 | `@` | Aplicaciones | Lanzar cualquier programa instalado en este equipo |
+| `(` | Desinstalar aplicaciones | Desinstalar programas instalados, los más grandes primero, o por nombre, fecha de instalación o editor |
 | `'` | Capturas | Capturar, describir o recortar una ventana o la pantalla completa |
 | `[` | Temporizadores | Cuenta atrás de X minutos (una vez o repetitiva), o un cronómetro que suena cada cierto tiempo |
 | `]` | Alarmas | Se disparan a una hora del día (formato 24 horas) |

@@ -17,6 +17,9 @@ pub enum UiMode {
     /// them: Start Menu entries and Store apps on Windows, indexed application
     /// bundles on macOS.
     Apps,
+    /// Every installed program, largest first by default, to run its
+    /// uninstaller with Enter. Loaded in the background on entering the mode.
+    UninstallApps,
     Screenshots,
     Timers,
     Alarms,
@@ -68,6 +71,7 @@ impl UiMode {
             ';' => UiMode::SteamNotInstalled,
             ')' => UiMode::SteamUninstall,
             '@' => UiMode::Apps,
+            '(' => UiMode::UninstallApps,
             '\'' => UiMode::Screenshots,
             '[' => UiMode::Timers,
             ']' => UiMode::Alarms,
@@ -99,6 +103,7 @@ impl UiMode {
             UiMode::SteamNotInstalled => ';',
             UiMode::SteamUninstall => ')',
             UiMode::Apps => '@',
+            UiMode::UninstallApps => '(',
             UiMode::Screenshots => '\'',
             UiMode::Timers => '[',
             UiMode::Alarms => ']',
@@ -121,7 +126,7 @@ impl UiMode {
 
     /// Every user-selectable mode, in the order shown by the modes menu. Kept
     /// in sync with [`from_trigger_char`]; Regions is excluded (no trigger).
-    pub const MENU_MODES: [UiMode; 23] = [
+    pub const MENU_MODES: [UiMode; 24] = [
         UiMode::Commands,
         UiMode::Snippets,
         UiMode::Clipboard,
@@ -129,6 +134,7 @@ impl UiMode {
         UiMode::SteamNotInstalled,
         UiMode::SteamUninstall,
         UiMode::Apps,
+        UiMode::UninstallApps,
         UiMode::Screenshots,
         UiMode::Timers,
         UiMode::Alarms,
@@ -161,6 +167,7 @@ mod tests {
         assert_eq!(UiMode::from_trigger_char(';'), Some(UiMode::SteamNotInstalled));
         assert_eq!(UiMode::from_trigger_char(')'), Some(UiMode::SteamUninstall));
         assert_eq!(UiMode::from_trigger_char('@'), Some(UiMode::Apps));
+        assert_eq!(UiMode::from_trigger_char('('), Some(UiMode::UninstallApps));
         assert_eq!(UiMode::from_trigger_char('\''), Some(UiMode::Screenshots));
         assert_eq!(UiMode::from_trigger_char('['), Some(UiMode::Timers));
         assert_eq!(UiMode::from_trigger_char(']'), Some(UiMode::Alarms));

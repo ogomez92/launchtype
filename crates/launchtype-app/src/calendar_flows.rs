@@ -189,6 +189,16 @@ pub fn check_answer(index: usize, answer: &str, day_first: bool) -> Option<Strin
     }
 }
 
+/// The weekday of the day being typed for question `index`, said as each
+/// keystroke makes it a day — `1205` says "Saturday" before Enter is pressed.
+pub fn typed_weekday(index: usize, answer: &str, day_first: bool) -> Option<String> {
+    if index != 1 {
+        return None;
+    }
+    let date = calendar::parse_date(answer, today(), day_first)?;
+    Some(calendar::weekday_name(chrono::Datelike::weekday(&date)))
+}
+
 /// The day answer `index` names, said out loud, if it is a day that has
 /// already gone by — an event there would never sound its reminder.
 pub fn past_day(index: usize, answer: &str, day_first: bool) -> Option<String> {
