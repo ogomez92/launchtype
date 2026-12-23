@@ -63,37 +63,13 @@ impl UiMode {
     /// The mode selected by typing `c` as the first character of the input
     /// field, or `None` if `c` is not a trigger character.
     pub fn from_trigger_char(c: char) -> Option<UiMode> {
-        Some(match c {
-            '-' => UiMode::Snippets,
-            '?' => UiMode::Clipboard,
-            '.' => UiMode::Commands,
-            ',' => UiMode::Steam,
-            ';' => UiMode::SteamNotInstalled,
-            ')' => UiMode::SteamUninstall,
-            '@' => UiMode::Apps,
-            '(' => UiMode::UninstallApps,
-            '\'' => UiMode::Screenshots,
-            '[' => UiMode::Timers,
-            ']' => UiMode::Alarms,
-            '#' => UiMode::Notebrook,
-            '+' => UiMode::Realtime,
-            '!' => UiMode::Stats,
-            '$' => UiMode::Ssh,
-            ':' => UiMode::Emoji,
-            '=' => UiMode::Units,
-            '*' => UiMode::Vault,
-            '_' => UiMode::Variables,
-            '/' => UiMode::Paths,
-            '{' => UiMode::AudioInputs,
-            '}' => UiMode::AudioOutputs,
-            '%' => UiMode::GoogleCalendar,
-            '"' => UiMode::Check,
-            _ => return None,
-        })
+        UiMode::MENU_MODES.into_iter().find(|mode| mode.trigger_char() == Some(c))
     }
 
     /// The trigger character that enters this mode, or `None` for modes that
-    /// are only reachable programmatically (Regions).
+    /// are only reachable programmatically (Regions). The one place triggers
+    /// are listed; a mode also needs to be in [`UiMode::MENU_MODES`] to be
+    /// reached by typing its own.
     pub fn trigger_char(self) -> Option<char> {
         Some(match self {
             UiMode::Snippets => '-',
@@ -124,8 +100,8 @@ impl UiMode {
         })
     }
 
-    /// Every user-selectable mode, in the order shown by the modes menu. Kept
-    /// in sync with [`from_trigger_char`]; Regions is excluded (no trigger).
+    /// Every user-selectable mode, in the order shown by the modes menu.
+    /// Regions is excluded (no trigger).
     pub const MENU_MODES: [UiMode; 24] = [
         UiMode::Commands,
         UiMode::Snippets,

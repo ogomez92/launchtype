@@ -15,6 +15,8 @@ use launchtype_core::emoji;
 use launchtype_core::i18n::{fold, format_args, tr, Arg};
 use launchtype_core::mode::UiMode;
 use launchtype_core::search::{exact_shortcut_match, fuzzy_search};
+use launchtype_core::settings::Settings;
+use launchtype_core::sort::SortOrder;
 use launchtype_core::stats::stats_labels;
 use launchtype_core::uninstall::{sort_programs, InstalledProgram, UninstallSort, UninstallTarget};
 use launchtype_core::units;
@@ -165,9 +167,66 @@ pub enum ItemKind {
     CalendarAction { action: &'static str },
 }
 
+/// How much of a long row the list shows, when the start of it is enough to
+/// tell it from the others.
+const CLIPPED_ROW: usize = 40;
+
+impl ItemKind {
+    /// Whether the row is shown whole rather than clipped, so that the screen
+    /// reader announces all of it: full sentences, and rows where the part
+    /// that matters comes last.
+    fn shown_whole(&self) -> bool {
+        matches!(
+            self,
+            ItemKind::Stat
+                // Its state is last in the label.
+                | ItemKind::Timer
+                | ItemKind::Region { .. }
+                | ItemKind::Conversion { .. }
+                | ItemKind::PathAction { .. }
+                | ItemKind::AudioDevice { .. }
+                | ItemKind::CalendarEvent { .. }
+                | ItemKind::CalendarAction { .. }
+                | ItemKind::Checked
+                // The size is last, and a long name would clip it away.
+                | ItemKind::SteamUninstall { .. }
+                | ItemKind::UninstallApp { .. }
+                | ItemKind::UninstallAction { .. }
+                | ItemKind::SteamMissingAction { .. }
+                // Game names run long, and the appid follows them.
+                | ItemKind::Steam { .. }
+                | ItemKind::SteamInstall { .. }
+        )
+    }
+}
+
+impl Item {
+    /// The row as the list shows it and the screen reader says it: the name,
+    /// the shortcut if it has one, and for a Steam game its app ID.
+    pub fn list_label(&self) -> String {
+        let mut label: String = if self.kind.shown_whole() {
+            self.name.clone()
+        } else {
+            self.name.chars().take(CLIPPED_ROW).collect()
+        };
+        if !self.shortcut.is_empty() {
+            label.push_str(&format!("({})", self.shortcut));
+        }
+        // Last, so the name is heard first and the number only by whoever
+        // waits for it.
+        if let ItemKind::Steam { appid } | ItemKind::SteamInstall { appid } | ItemKind::SteamUninstall { appid } =
+            &self.kind
+        {
+            label.push_str(", ");
+            label.push_str(&format_args(&tr("app ID {appid}"), &[("appid", Arg::Str(appid))]));
+        }
+        label
+    }
+}
+
 pub struct ModeController {
     pub commands: CommandsStore,
-    pub sort_by_uses: bool,
+    sort_by_uses: bool,
     pub snippets: Vec<Snippet>,
     /// The user's own `{{name}}` variables, reloaded on entering their mode
     /// so a hand-edited `placeholders.json` shows up without a restart.
@@ -189,7 +248,7 @@ pub struct ModeController {
     /// Every installed program `(` offers to uninstall, kept in `uninstall_sort`
     /// order. Loaded on the first visit and after an uninstall has run.
     pub uninstall: UninstallState,
-    pub uninstall_sort: UninstallSort,
+    uninstall_sort: UninstallSort,
     /// An uninstaller has been started since the list was loaded, so the next
     /// visit loads it again.
     pub uninstall_stale: bool,
@@ -224,7 +283,6 @@ impl ModeController {
     #[allow(clippy::too_many_arguments)]
     pub fn new(
         commands: CommandsStore,
-        sort_by_uses: bool,
         clipboard: Arc<Mutex<ClipboardHistory>>,
         vault: Arc<Mutex<VaultSession>>,
         timers: TimerStore,
@@ -233,11 +291,10 @@ impl ModeController {
         steam_shortcuts: AppShortcutsStore,
         app_shortcuts: AppShortcutsStore,
         sounds: Arc<SoundPlayer>,
-        uninstall_sort: UninstallSort,
     ) -> Self {
         ModeController {
             commands,
-            sort_by_uses,
+            sort_by_uses: false,
             snippets: Vec::new(),
             variables: Arc::new(Placeholders::default()),
             clipboard,
@@ -250,7 +307,7 @@ impl ModeController {
             steam_missing: SteamMissingState::NotSetUp,
             steam_uninstall: Vec::new(),
             uninstall: UninstallState::NotLoaded,
-            uninstall_sort,
+            uninstall_sort: UninstallSort::default(),
             uninstall_stale: false,
             apps: Vec::new(),
             app_shortcuts,
@@ -315,10 +372,12 @@ impl ModeController {
         self.uninstall_stale = false;
     }
 
-    pub fn set_uninstall_sort(&mut self, sort: UninstallSort) {
-        self.uninstall_sort = sort;
+    /// Put every list the user can sort in the order the settings ask for.
+    pub fn apply_sort(&mut self, settings: &Settings) {
+        self.sort_by_uses = settings.command_sort_by_uses;
+        self.uninstall_sort = UninstallSort::from_key(&settings.uninstall_sort);
         if let UninstallState::Loaded(programs) = &mut self.uninstall {
-            sort_programs(programs, sort);
+            sort_programs(programs, self.uninstall_sort);
         }
     }
 
@@ -1016,5 +1075,45 @@ impl ModeController {
         let results = fuzzy_search(search, items, |i| i.name.clone());
         self.sounds.play("type");
         results
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn item(name: &str, shortcut: &str, kind: ItemKind) -> Item {
+        Item { name: name.into(), shortcut: shortcut.into(), id: String::new(), kind }
+    }
+
+    #[test]
+    fn long_names_are_clipped_and_keep_their_shortcut() {
+        let long = "ñ".repeat(60);
+        let label = item(&long, "s", ItemKind::Snippet).list_label();
+        assert_eq!(label, format!("{}(s)", "ñ".repeat(40)));
+        assert_eq!(item("short", "", ItemKind::Clip).list_label(), "short");
+    }
+
+    #[test]
+    fn rows_that_end_in_what_matters_are_shown_whole() {
+        let long = format!("{}, 8.3 GB", "x".repeat(60));
+        let kinds = [
+            ItemKind::Timer,
+            ItemKind::Stat,
+            ItemKind::UninstallApp {
+                target: launchtype_core::uninstall::UninstallTarget::Command(String::new()),
+            },
+        ];
+        for kind in kinds {
+            assert_eq!(item(&long, "", kind).list_label(), long);
+        }
+    }
+
+    #[test]
+    fn steam_games_end_in_their_app_id() {
+        let game = item("Portal 2", "p2", ItemKind::Steam { appid: "620".into() });
+        assert_eq!(game.list_label(), "Portal 2(p2), app ID 620");
+        let game = item("Portal 2, 12.5 GB", "", ItemKind::SteamUninstall { appid: "620".into() });
+        assert_eq!(game.list_label(), "Portal 2, 12.5 GB, app ID 620");
     }
 }

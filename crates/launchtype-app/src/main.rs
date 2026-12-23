@@ -162,7 +162,6 @@ fn main() {
 
     let mut controller = controller::ModeController::new(
         commands,
-        settings.settings.command_sort_by_uses,
         clipboard.clone(),
         vault.clone(),
         timers,
@@ -171,8 +170,8 @@ fn main() {
         steam_shortcuts,
         app_shortcuts,
         sounds.clone(),
-        launchtype_core::uninstall::UninstallSort::from_key(&settings.settings.uninstall_sort),
     );
+    controller.apply_sort(&settings.settings);
     controller.reload_snippets();
 
     let cli_snippets = cli.snippets_on_invoke;

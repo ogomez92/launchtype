@@ -11,7 +11,7 @@ use launchtype_core::mode::UiMode;
 use launchtype_core::query;
 use launchtype_core::settings::SettingsStore;
 use launchtype_core::snippet_vars::{self, Ask};
-use launchtype_core::uninstall::UninstallSort;
+use launchtype_core::sort::{self, SortMenu};
 use launchtype_services::poller::ClipboardPoller;
 use launchtype_services::runner::run_command;
 use launchtype_services::scheduler::Scheduler;
@@ -49,14 +49,14 @@ pub struct Shell {
     pub frame: Frame,
     pub panel: Panel,
     pub edit: TextCtrl,
+    /// The sort dropdown and the label that names what it sorts. One pair for
+    /// every mode, refilled as the mode changes (see [`refill_sort_dropdown`]).
     sort_label: StaticText,
     sort_choice: Choice,
-    /// The same kind of control for `(` mode, sorting the installed programs
-    /// instead. A control of its own, so its label names what it sorts.
-    uninstall_sort_label: StaticText,
-    uninstall_sort_choice: Choice,
-    /// Commands-mode only, like the sort control: opens a terminal at the
-    /// folder the focused command's arguments point at.
+    /// The mode the dropdown was last filled for.
+    sort_filled_for: Option<UiMode>,
+    /// Commands-mode only: opens a terminal at the folder the focused
+    /// command's arguments point at.
     terminal_button: Button,
     /// Copies a command's arguments, or an app's program file — kept here so
     /// its label can say which (see [`update_list`]).
@@ -153,35 +153,14 @@ pub fn build_shell(
     let list = ListBox::builder(&panel).build();
     sizer.add(&list, 0, SizerFlag::All, 0);
 
-    // Commands-mode sort order, placed after the list. Only shown in commands
-    // mode (see update_list).
+    // Placed after the list. What it says and offers is filled in per mode, by
+    // `refill_sort_dropdown`.
     let sort_sizer = BoxSizer::builder(Orientation::Horizontal).build();
-    let sort_label = StaticText::builder(&panel).with_label(&tr("Sort commands by:")).build();
+    let sort_label = StaticText::builder(&panel).build();
     let sort_choice = Choice::builder(&panel).build();
-    sort_choice.set_name(&tr("Sort commands by:"));
-    sort_choice.append(&tr("Last modified"));
-    sort_choice.append(&tr("Number of uses"));
-    sort_choice.set_selection(if settings.settings.command_sort_by_uses { 1 } else { 0 });
     sort_sizer.add(&sort_label, 0, SizerFlag::All, 0);
     sort_sizer.add(&sort_choice, 0, SizerFlag::All, 0);
     sizer.add_sizer(&sort_sizer, 0, SizerFlag::All, 0);
-
-    // `(` mode's sort order, in the same place; only shown in that mode.
-    let uninstall_sort_sizer = BoxSizer::builder(Orientation::Horizontal).build();
-    let uninstall_sort_label = StaticText::builder(&panel).with_label(&tr("Sort apps by:")).build();
-    let uninstall_sort_choice = Choice::builder(&panel).build();
-    uninstall_sort_choice.set_name(&tr("Sort apps by:"));
-    for sort in UninstallSort::ALL {
-        uninstall_sort_choice.append(&uninstall_sort_name(sort));
-    }
-    uninstall_sort_choice.set_selection(
-        UninstallSort::from_key(&settings.settings.uninstall_sort).index() as u32,
-    );
-    uninstall_sort_label.show(false);
-    uninstall_sort_choice.show(false);
-    uninstall_sort_sizer.add(&uninstall_sort_label, 0, SizerFlag::All, 0);
-    uninstall_sort_sizer.add(&uninstall_sort_choice, 0, SizerFlag::All, 0);
-    sizer.add_sizer(&uninstall_sort_sizer, 0, SizerFlag::All, 0);
 
     let button_sizer = BoxSizer::builder(Orientation::Horizontal).build();
     let add_button = Button::builder(&panel).with_label(&tr("&Add...")).build();
@@ -218,8 +197,7 @@ pub fn build_shell(
         edit,
         sort_label,
         sort_choice,
-        uninstall_sort_label,
-        uninstall_sort_choice,
+        sort_filled_for: None,
         terminal_button,
         copy_args_button,
         list,
@@ -251,15 +229,16 @@ pub fn build_shell(
             settings_button, merge_button, exit_button,
         ],
     );
+    refill_sort_dropdown(&mut shell.borrow_mut());
     shell
 }
 
 fn bind_events(shell: &SharedShell, buttons: [Button; 13]) {
     let [add_button, edit_button, copy_button, delete_button, copy_args_button, terminal_button, snippets_button, run_button, modes_button, help_button, settings_button, merge_button, exit_button] =
         buttons;
-    let (frame, edit, list, panel, sort_choice, uninstall_sort_choice) = {
+    let (frame, edit, list, panel, sort_choice) = {
         let s = shell.borrow();
-        (s.frame, s.edit, s.list, s.panel, s.sort_choice, s.uninstall_sort_choice)
+        (s.frame, s.edit, s.list, s.panel, s.sort_choice)
     };
 
     {
@@ -307,30 +286,7 @@ fn bind_events(shell: &SharedShell, buttons: [Button; 13]) {
     }
     {
         let shell = shell.clone();
-        sort_choice.on_selection_changed(move |_| {
-            {
-                let mut s = shell.borrow_mut();
-                let by_uses = s.sort_choice.get_selection() == Some(1);
-                s.controller.sort_by_uses = by_uses;
-                s.settings.settings.command_sort_by_uses = by_uses;
-                let _ = s.settings.save();
-            }
-            update_list(&shell);
-        });
-    }
-    {
-        let shell = shell.clone();
-        uninstall_sort_choice.on_selection_changed(move |_| {
-            {
-                let mut s = shell.borrow_mut();
-                let index = s.uninstall_sort_choice.get_selection().unwrap_or(0);
-                let sort = UninstallSort::from_index(index as usize);
-                s.controller.set_uninstall_sort(sort);
-                s.settings.settings.uninstall_sort = sort.key().to_string();
-                let _ = s.settings.save();
-            }
-            update_list(&shell);
-        });
+        sort_choice.on_selection_changed(move |_| sort_chosen(&shell));
     }
     {
         let shell = shell.clone();
@@ -338,317 +294,27 @@ fn bind_events(shell: &SharedShell, buttons: [Button; 13]) {
     }
     {
         let shell = shell.clone();
-        add_button.on_click(move |_| {
-            // The vault's dialogs borrow the shell for themselves, so that
-            // branch has to run before the borrow below is taken.
-            if shell.borrow().mode == UiMode::Vault {
-                shell.borrow().edit.change_value("");
-                crate::vault_flows::add_entry(&shell);
-                update_list(&shell);
-                return;
-            }
-            // An event is added by answering questions in the input field,
-            // not in a dialog.
-            if shell.borrow().mode == UiMode::GoogleCalendar {
-                crate::calendar_flows::start_adding(&shell);
-                return;
-            }
-            {
-                let mut s = shell.borrow_mut();
-                let frame = s.frame;
-                match s.mode {
-                    UiMode::Timers => {
-                        crate::dialogs::timer_dialog(&frame, &mut s.controller, None);
-                    }
-                    UiMode::Alarms => {
-                        crate::dialogs::alarm_dialog(&frame, &mut s.controller, None);
-                    }
-                    // Add means "add one of these", so in snippets and
-                    // variables modes it adds a snippet and a variable. That
-                    // is what lets the button row hold one Add rather than one
-                    // per kind of thing.
-                    UiMode::Snippets => {
-                        if crate::dialogs::snippet_dialog(&frame, None) {
-                            s.controller.reload_snippets();
-                        }
-                    }
-                    UiMode::Variables => {
-                        if crate::dialogs::variable_dialog(&frame, None) {
-                            s.controller.reload_variables();
-                        }
-                    }
-                    _ => {
-                        crate::dialogs::command_edition_dialog(&frame, &mut s.controller, None);
-                    }
-                }
-                s.edit.change_value("");
-            }
-            update_list(&shell);
-        });
+        add_button.on_click(move |_| add_clicked(&shell));
     }
     {
         let shell = shell.clone();
-        edit_button.on_click(move |_| {
-            let selected = {
-                let s = shell.borrow();
-                s.list.get_selection().and_then(|index| s.items.get(index as usize).cloned())
-            };
-            let Some(item) = selected else { return };
-            // An event is changed by answering questions in the input field,
-            // like adding one.
-            if let ItemKind::CalendarEvent { event } = item.kind {
-                crate::calendar_flows::start_editing(&shell, event);
-                return;
-            }
-            // As with Add: the vault opens its own dialogs and borrows the
-            // shell to do it.
-            if matches!(item.kind, ItemKind::VaultEntry) {
-                shell.borrow().edit.change_value("");
-                crate::vault_flows::edit_entry(&shell, &item.id);
-                update_list(&shell);
-                return;
-            }
-            {
-                let mut s = shell.borrow_mut();
-                let frame = s.frame;
-                match &item.kind {
-                    // An installed app's or Steam game's shortcut is the one
-                    // thing about it the user can change.
-                    ItemKind::App { .. } | ItemKind::Steam { .. } => {
-                        let mode = match item.kind {
-                            ItemKind::Steam { .. } => UiMode::Steam,
-                            _ => UiMode::Apps,
-                        };
-                        crate::dialogs::app_shortcut_dialog(
-                            &frame,
-                            &mut s.controller,
-                            mode,
-                            &item.name,
-                            &item.id,
-                        );
-                    }
-                    ItemKind::Snippet => {
-                        if crate::dialogs::snippet_dialog(
-                            &frame,
-                            Some((item.shortcut.clone(), item.name.clone())),
-                        ) {
-                            s.controller.reload_snippets();
-                        }
-                    }
-                    ItemKind::Variable => {
-                        if crate::dialogs::variable_dialog(
-                            &frame,
-                            Some((item.shortcut.clone(), item.name.clone())),
-                        ) {
-                            s.controller.reload_variables();
-                        }
-                    }
-                    // Timers and alarms live in their own stores, not in
-                    // commands.json; the engine lock is released with the
-                    // `let` so the dialog can take it again to save.
-                    ItemKind::Timer => {
-                        let seed = s
-                            .controller
-                            .timers
-                            .engine
-                            .lock()
-                            .unwrap()
-                            .timers
-                            .iter()
-                            .find(|t| t.id == item.id)
-                            .cloned();
-                        if let Some(seed) = seed {
-                            crate::dialogs::timer_dialog(&frame, &mut s.controller, Some(seed));
-                        }
-                    }
-                    ItemKind::Alarm => {
-                        let seed = s
-                            .controller
-                            .alarms
-                            .engine
-                            .lock()
-                            .unwrap()
-                            .alarms
-                            .iter()
-                            .find(|a| a.id == item.id)
-                            .cloned();
-                        if let Some(seed) = seed {
-                            crate::dialogs::alarm_dialog(&frame, &mut s.controller, Some(seed));
-                        }
-                    }
-                    _ => {
-                        let seed = s
-                            .controller
-                            .commands
-                            .file
-                            .commands
-                            .iter()
-                            .find(|c| c.id == item.id)
-                            .cloned();
-                        if let Some(seed) = seed {
-                            crate::dialogs::command_edition_dialog(&frame, &mut s.controller, Some(seed));
-                        }
-                    }
-                }
-                s.edit.change_value("");
-            }
-            update_list(&shell);
-        });
+        edit_button.on_click(move |_| edit_clicked(&shell));
     }
     {
         let shell = shell.clone();
-        copy_button.on_click(move |_| {
-            {
-                let mut s = shell.borrow_mut();
-                let Some(index) = s.list.get_selection() else { return };
-                let Some(item) = s.items.get(index as usize).cloned() else { return };
-                let frame = s.frame;
-                let seed = s
-                    .controller
-                    .commands
-                    .file
-                    .commands
-                    .iter()
-                    .find(|c| c.id == item.id)
-                    .cloned();
-                if let Some(mut seed) = seed {
-                    // A copy starts without the display name and the shortcut.
-                    seed.name = String::new();
-                    seed.shortcut = Some(String::new());
-                    crate::dialogs::command_edition_dialog(&frame, &mut s.controller, Some(seed));
-                }
-                s.edit.change_value("");
-            }
-            update_list(&shell);
-        });
+        copy_button.on_click(move |_| copy_clicked(&shell));
     }
     {
         let shell = shell.clone();
-        settings_button.on_click(move |_| {
-            {
-                let mut s = shell.borrow_mut();
-                let frame = s.frame;
-                let before = s.settings.settings.clone();
-                if !crate::dialogs::settings_dialog(&frame, &mut s.settings) {
-                    return;
-                }
-                let after = s.settings.settings.clone();
-                s.sounds.set_enabled(after.enable_sounds && !s.cli_quiet);
-                // A shorter vault timeout has to bind to a session that is
-                // already unlocked, not just to the next one.
-                s.controller
-                    .vault
-                    .lock()
-                    .unwrap()
-                    .set_lock_after_minutes(after.vault_lock_minutes);
-                // A different commands file takes effect immediately, unless
-                // -c pinned one for this run.
-                if after.commands_file != before.commands_file && !s.commands_file_from_cli {
-                    s.controller.commands =
-                        launchtype_services::stores::CommandsStore::load(&after.commands_file);
-                    speak_now(
-                        &format_args(
-                            &tr("Now using {file}"),
-                            &[("file", Arg::Str(&after.commands_file))],
-                        ),
-                        true,
-                    );
-                }
-                // Re-point SSH mode at the new server on its next use.
-                if crate::ssh_flows::config_changed(&before, &after) {
-                    s.ssh = None;
-                    s.ssh_busy = false;
-                    s.controller.ssh_output.clear();
-                }
-            }
-            update_list(&shell);
-        });
+        settings_button.on_click(move |_| settings_clicked(&shell));
     }
     {
         let shell = shell.clone();
-        delete_button.on_click(move |_| {
-            let selected = {
-                let s = shell.borrow();
-                s.list.get_selection().and_then(|index| s.items.get(index as usize).cloned())
-            };
-            let Some(item) = selected else { return };
-            // Deleting a secret is the one deletion here that asks first, and
-            // it opens a dialog to do it.
-            if matches!(item.kind, ItemKind::VaultEntry) {
-                crate::vault_flows::delete_entry(&shell, &item.id, &item.name);
-                return;
-            }
-            // An app or Steam game cannot be deleted from here, only its
-            // shortcut; one without a shortcut has nothing to delete.
-            if matches!(item.kind, ItemKind::App { .. } | ItemKind::Steam { .. }) {
-                if item.shortcut.is_empty() {
-                    return;
-                }
-                let mode = match item.kind {
-                    ItemKind::Steam { .. } => UiMode::Steam,
-                    _ => UiMode::Apps,
-                };
-                let mut s = shell.borrow_mut();
-                match s.controller.launch_shortcuts(mode).set(&item.id, "") {
-                    Ok(()) => speak_now(&tr("Shortcut removed"), true),
-                    Err(error) => log::warn!("shortcut delete failed: {error}"),
-                }
-                drop(s);
-                update_list(&shell);
-                return;
-            }
-            // A variable lives in its own file, and its id is its name.
-            if matches!(item.kind, ItemKind::Variable) {
-                let mut s = shell.borrow_mut();
-                match launchtype_services::placeholders::forget(&item.id) {
-                    Ok(_) => s.controller.reload_variables(),
-                    Err(error) => log::warn!("variable delete failed: {error}"),
-                }
-                drop(s);
-                update_list(&shell);
-                return;
-            }
-            {
-                let mut s = shell.borrow_mut();
-                // The id may belong to a command, a timer or an alarm.
-                if !s.controller.commands.pop_by_uuid(&item.id) {
-                    s.controller.timers.remove(&item.id);
-                    s.controller.alarms.remove(&item.id);
-                }
-            }
-            update_list(&shell);
-        });
+        delete_button.on_click(move |_| delete_clicked(&shell));
     }
     {
         let shell = shell.clone();
-        copy_args_button.on_click(move |_| {
-            let s = shell.borrow();
-            let Some(index) = s.list.get_selection() else { return };
-            let Some(item) = s.items.get(index as usize) else { return };
-            match &item.kind {
-                ItemKind::Command { args, .. } if !args.is_empty() => {
-                    clipboard::set_text(args);
-                    s.sounds.play("copy");
-                    speak_now(&tr("Arguments copied"), true);
-                }
-                // An installed app has no arguments to copy, but it does have
-                // the thing this button is reached for in commands mode: a
-                // path worth pasting somewhere. Speak it as well as copying
-                // it — the point is usually to check what it is.
-                ItemKind::App { target } => match apps::executable_path(target) {
-                    Some(path) => {
-                        clipboard::set_text(&path);
-                        s.sounds.play("copy");
-                        speak_now(
-                            &format_args(&tr("{path} copied"), &[("path", Arg::Str(&path))]),
-                            true,
-                        );
-                    }
-                    None => speak_now(&tr("This app has no program file to copy"), true),
-                },
-                _ => speak_now(&tr("No arguments"), true),
-            }
-        });
+        copy_args_button.on_click(move |_| copy_args_clicked(&shell));
     }
     {
         let shell = shell.clone();
@@ -708,7 +374,6 @@ fn bind_events(shell: &SharedShell, buttons: [Button; 13]) {
     bind_hide_on_escape(shell, &edit);
     bind_hide_on_escape(shell, &list);
     bind_hide_on_escape(shell, &sort_choice);
-    bind_hide_on_escape(shell, &uninstall_sort_choice);
     for button in [
         &add_button, &edit_button, &copy_button, &delete_button, &copy_args_button,
         &terminal_button, &snippets_button, &run_button, &modes_button, &help_button,
@@ -734,6 +399,347 @@ fn bind_events(shell: &SharedShell, buttons: [Button; 13]) {
             }
             event.skip(true);
         });
+    }
+}
+
+/// The row the list is on.
+fn selected_item(shell: &SharedShell) -> Option<Item> {
+    let s = shell.borrow();
+    let index = s.list.get_selection()?;
+    s.items.get(index as usize).cloned()
+}
+
+/// Fill the sort dropdown with the orders the current mode has, or hide it in
+/// a mode that has none. Its label changes with it, because that is what a
+/// screen reader reads out to say what is being sorted.
+fn refill_sort_dropdown(s: &mut Shell) {
+    if s.sort_filled_for == Some(s.mode) {
+        return;
+    }
+    s.sort_filled_for = Some(s.mode);
+    let menu = SortMenu::for_mode(s.mode, &s.settings.settings);
+    if let Some(menu) = &menu {
+        s.sort_label.set_label(&menu.label);
+        s.sort_choice.set_name(&menu.label);
+        s.sort_choice.clear();
+        for option in &menu.options {
+            s.sort_choice.append(option);
+        }
+        s.sort_choice.set_selection(menu.selected as u32);
+    }
+    s.sort_label.show(menu.is_some());
+    s.sort_choice.show(menu.is_some());
+    s.panel.layout();
+}
+
+/// An order was picked in the dropdown: remember it, and re-sort the list.
+fn sort_chosen(shell: &SharedShell) {
+    {
+        let mut s = shell.borrow_mut();
+        let s = &mut *s;
+        let Some(index) = s.sort_choice.get_selection() else { return };
+        sort::choose(s.mode, index as usize, &mut s.settings.settings);
+        s.controller.apply_sort(&s.settings.settings);
+        let _ = s.settings.save();
+    }
+    update_list(shell);
+}
+
+/// Add means "add one of these": what it adds depends on the mode.
+fn add_clicked(shell: &SharedShell) {
+    // The vault's dialogs borrow the shell for themselves, so that
+    // branch has to run before the borrow below is taken.
+    if shell.borrow().mode == UiMode::Vault {
+        shell.borrow().edit.change_value("");
+        crate::vault_flows::add_entry(shell);
+        update_list(shell);
+        return;
+    }
+    // An event is added by answering questions in the input field,
+    // not in a dialog.
+    if shell.borrow().mode == UiMode::GoogleCalendar {
+        crate::calendar_flows::start_adding(shell);
+        return;
+    }
+    {
+        let mut s = shell.borrow_mut();
+        let frame = s.frame;
+        match s.mode {
+            UiMode::Timers => {
+                crate::dialogs::timer_dialog(&frame, &mut s.controller, None);
+            }
+            UiMode::Alarms => {
+                crate::dialogs::alarm_dialog(&frame, &mut s.controller, None);
+            }
+            // Add means "add one of these", so in snippets and
+            // variables modes it adds a snippet and a variable. That
+            // is what lets the button row hold one Add rather than one
+            // per kind of thing.
+            UiMode::Snippets => {
+                if crate::dialogs::snippet_dialog(&frame, None) {
+                    s.controller.reload_snippets();
+                }
+            }
+            UiMode::Variables => {
+                if crate::dialogs::variable_dialog(&frame, None) {
+                    s.controller.reload_variables();
+                }
+            }
+            _ => {
+                crate::dialogs::command_edition_dialog(&frame, &mut s.controller, None);
+            }
+        }
+        s.edit.change_value("");
+    }
+    update_list(shell);
+}
+
+/// Edit the selected row, in whatever dialog its kind has.
+fn edit_clicked(shell: &SharedShell) {
+    let Some(item) = selected_item(shell) else { return };
+    // An event is changed by answering questions in the input field,
+    // like adding one.
+    if let ItemKind::CalendarEvent { event } = item.kind {
+        crate::calendar_flows::start_editing(shell, event);
+        return;
+    }
+    // As with Add: the vault opens its own dialogs and borrows the
+    // shell to do it.
+    if matches!(item.kind, ItemKind::VaultEntry) {
+        shell.borrow().edit.change_value("");
+        crate::vault_flows::edit_entry(shell, &item.id);
+        update_list(shell);
+        return;
+    }
+    {
+        let mut s = shell.borrow_mut();
+        let frame = s.frame;
+        match &item.kind {
+            // An installed app's or Steam game's shortcut is the one
+            // thing about it the user can change.
+            ItemKind::App { .. } | ItemKind::Steam { .. } => {
+                let mode = match item.kind {
+                    ItemKind::Steam { .. } => UiMode::Steam,
+                    _ => UiMode::Apps,
+                };
+                crate::dialogs::app_shortcut_dialog(
+                    &frame,
+                    &mut s.controller,
+                    mode,
+                    &item.name,
+                    &item.id,
+                );
+            }
+            ItemKind::Snippet => {
+                if crate::dialogs::snippet_dialog(
+                    &frame,
+                    Some((item.shortcut.clone(), item.name.clone())),
+                ) {
+                    s.controller.reload_snippets();
+                }
+            }
+            ItemKind::Variable => {
+                if crate::dialogs::variable_dialog(
+                    &frame,
+                    Some((item.shortcut.clone(), item.name.clone())),
+                ) {
+                    s.controller.reload_variables();
+                }
+            }
+            // Timers and alarms live in their own stores, not in
+            // commands.json; the engine lock is released with the
+            // `let` so the dialog can take it again to save.
+            ItemKind::Timer => {
+                let seed = s
+                    .controller
+                    .timers
+                    .engine
+                    .lock()
+                    .unwrap()
+                    .timers
+                    .iter()
+                    .find(|t| t.id == item.id)
+                    .cloned();
+                if let Some(seed) = seed {
+                    crate::dialogs::timer_dialog(&frame, &mut s.controller, Some(seed));
+                }
+            }
+            ItemKind::Alarm => {
+                let seed = s
+                    .controller
+                    .alarms
+                    .engine
+                    .lock()
+                    .unwrap()
+                    .alarms
+                    .iter()
+                    .find(|a| a.id == item.id)
+                    .cloned();
+                if let Some(seed) = seed {
+                    crate::dialogs::alarm_dialog(&frame, &mut s.controller, Some(seed));
+                }
+            }
+            _ => {
+                let seed = s
+                    .controller
+                    .commands
+                    .file
+                    .commands
+                    .iter()
+                    .find(|c| c.id == item.id)
+                    .cloned();
+                if let Some(seed) = seed {
+                    crate::dialogs::command_edition_dialog(&frame, &mut s.controller, Some(seed));
+                }
+            }
+        }
+        s.edit.change_value("");
+    }
+    update_list(shell);
+}
+
+/// Start a new command from the selected one.
+fn copy_clicked(shell: &SharedShell) {
+    let Some(item) = selected_item(shell) else { return };
+    {
+        let mut s = shell.borrow_mut();
+        let frame = s.frame;
+        let seed = s
+            .controller
+            .commands
+            .file
+            .commands
+            .iter()
+            .find(|c| c.id == item.id)
+            .cloned();
+        if let Some(mut seed) = seed {
+            // A copy starts without the display name and the shortcut.
+            seed.name = String::new();
+            seed.shortcut = Some(String::new());
+            crate::dialogs::command_edition_dialog(&frame, &mut s.controller, Some(seed));
+        }
+        s.edit.change_value("");
+    }
+    update_list(shell);
+}
+
+/// Open Settings, and apply what changed to the running app.
+fn settings_clicked(shell: &SharedShell) {
+    {
+        let mut s = shell.borrow_mut();
+        let frame = s.frame;
+        let before = s.settings.settings.clone();
+        if !crate::dialogs::settings_dialog(&frame, &mut s.settings) {
+            return;
+        }
+        let after = s.settings.settings.clone();
+        s.sounds.set_enabled(after.enable_sounds && !s.cli_quiet);
+        // A shorter vault timeout has to bind to a session that is
+        // already unlocked, not just to the next one.
+        s.controller
+            .vault
+            .lock()
+            .unwrap()
+            .set_lock_after_minutes(after.vault_lock_minutes);
+        // A different commands file takes effect immediately, unless
+        // -c pinned one for this run.
+        if after.commands_file != before.commands_file && !s.commands_file_from_cli {
+            s.controller.commands =
+                launchtype_services::stores::CommandsStore::load(&after.commands_file);
+            speak_now(
+                &format_args(
+                    &tr("Now using {file}"),
+                    &[("file", Arg::Str(&after.commands_file))],
+                ),
+                true,
+            );
+        }
+        // Re-point SSH mode at the new server on its next use.
+        if crate::ssh_flows::config_changed(&before, &after) {
+            s.ssh = None;
+            s.ssh_busy = false;
+            s.controller.ssh_output.clear();
+        }
+    }
+    update_list(shell);
+}
+
+/// Delete the selected row, or the shortcut of one that is not ours to delete.
+fn delete_clicked(shell: &SharedShell) {
+    let Some(item) = selected_item(shell) else { return };
+    // Deleting a secret is the one deletion here that asks first, and
+    // it opens a dialog to do it.
+    if matches!(item.kind, ItemKind::VaultEntry) {
+        crate::vault_flows::delete_entry(shell, &item.id, &item.name);
+        return;
+    }
+    // An app or Steam game cannot be deleted from here, only its
+    // shortcut; one without a shortcut has nothing to delete.
+    if matches!(item.kind, ItemKind::App { .. } | ItemKind::Steam { .. }) {
+        if item.shortcut.is_empty() {
+            return;
+        }
+        let mode = match item.kind {
+            ItemKind::Steam { .. } => UiMode::Steam,
+            _ => UiMode::Apps,
+        };
+        let mut s = shell.borrow_mut();
+        match s.controller.launch_shortcuts(mode).set(&item.id, "") {
+            Ok(()) => speak_now(&tr("Shortcut removed"), true),
+            Err(error) => log::warn!("shortcut delete failed: {error}"),
+        }
+        drop(s);
+        update_list(shell);
+        return;
+    }
+    // A variable lives in its own file, and its id is its name.
+    if matches!(item.kind, ItemKind::Variable) {
+        let mut s = shell.borrow_mut();
+        match launchtype_services::placeholders::forget(&item.id) {
+            Ok(_) => s.controller.reload_variables(),
+            Err(error) => log::warn!("variable delete failed: {error}"),
+        }
+        drop(s);
+        update_list(shell);
+        return;
+    }
+    {
+        let mut s = shell.borrow_mut();
+        // The id may belong to a command, a timer or an alarm.
+        if !s.controller.commands.pop_by_uuid(&item.id) {
+            s.controller.timers.remove(&item.id);
+            s.controller.alarms.remove(&item.id);
+        }
+    }
+    update_list(shell);
+}
+
+/// Copy a command's arguments, or an installed app's program file.
+fn copy_args_clicked(shell: &SharedShell) {
+    let Some(item) = selected_item(shell) else { return };
+    let s = shell.borrow();
+    match &item.kind {
+        ItemKind::Command { args, .. } if !args.is_empty() => {
+            clipboard::set_text(args);
+            s.sounds.play("copy");
+            speak_now(&tr("Arguments copied"), true);
+        }
+        // An installed app has no arguments to copy, but it does have
+        // the thing this button is reached for in commands mode: a
+        // path worth pasting somewhere. Speak it as well as copying
+        // it — the point is usually to check what it is.
+        ItemKind::App { target } => match apps::executable_path(target) {
+            Some(path) => {
+                clipboard::set_text(&path);
+                s.sounds.play("copy");
+                speak_now(
+                    &format_args(&tr("{path} copied"), &[("path", Arg::Str(&path))]),
+                    true,
+                );
+            }
+            None => speak_now(&tr("This app has no program file to copy"), true),
+        },
+        _ => speak_now(&tr("No arguments"), true),
     }
 }
 
@@ -940,19 +946,13 @@ pub fn update_list(shell: &SharedShell) {
         }
     }
 
-    // The sort control and the terminal button only apply to commands mode;
-    // hide them elsewhere (a hidden button also gives its Alt+T mnemonic back).
-    let show_commands_only = s.mode == UiMode::Commands;
-    if s.sort_choice.is_shown() != show_commands_only {
-        s.sort_label.show(show_commands_only);
-        s.sort_choice.show(show_commands_only);
-        s.terminal_button.show(show_commands_only);
-        s.panel.layout();
-    }
-    let show_uninstall_sort = s.mode == UiMode::UninstallApps;
-    if s.uninstall_sort_choice.is_shown() != show_uninstall_sort {
-        s.uninstall_sort_label.show(show_uninstall_sort);
-        s.uninstall_sort_choice.show(show_uninstall_sort);
+    refill_sort_dropdown(&mut s);
+
+    // The terminal button only applies to commands mode; hide it elsewhere
+    // (a hidden button also gives its Alt+T mnemonic back).
+    let show_terminal = s.mode == UiMode::Commands;
+    if s.terminal_button.is_shown() != show_terminal {
+        s.terminal_button.show(show_terminal);
         s.panel.layout();
     }
 
@@ -971,41 +971,7 @@ pub fn update_list(shell: &SharedShell) {
     s.items = s.controller.items_for(&search, mode);
     s.list.clear();
     for item in &s.items {
-        // Stats, region and conversion lines are full sentences; don't clip
-        // them so the screen reader announces the whole thing. A timer's state
-        // comes last in its label, and it is the part that matters.
-        let mut label: String = match item.kind {
-            ItemKind::Stat
-            | ItemKind::Timer
-            | ItemKind::Region { .. }
-            | ItemKind::Conversion { .. }
-            | ItemKind::PathAction { .. }
-            | ItemKind::AudioDevice { .. }
-            | ItemKind::CalendarEvent { .. }
-            | ItemKind::CalendarAction { .. }
-            | ItemKind::Checked
-            // The size comes last, and a long name would clip it away.
-            | ItemKind::SteamUninstall { .. }
-            | ItemKind::UninstallApp { .. }
-            | ItemKind::UninstallAction { .. }
-            | ItemKind::SteamMissingAction { .. }
-            // Game names run long, and the appid follows them.
-            | ItemKind::Steam { .. }
-            | ItemKind::SteamInstall { .. } => item.name.clone(),
-            _ => item.name.chars().take(40).collect(),
-        };
-        if !item.shortcut.is_empty() {
-            label.push_str(&format!("({})", item.shortcut));
-        }
-        // Last, so the name is heard first and the number only by whoever
-        // waits for it.
-        if let ItemKind::Steam { appid } | ItemKind::SteamInstall { appid } | ItemKind::SteamUninstall { appid } =
-            &item.kind
-        {
-            label.push_str(", ");
-            label.push_str(&format_args(&tr("app ID {appid}"), &[("appid", Arg::Str(appid))]));
-        }
-        s.list.append(&label);
+        s.list.append(&item.list_label());
     }
 
     // In SSH mode the input field holds the command being typed, not a
@@ -1129,16 +1095,6 @@ fn copy_args_label(mode: UiMode) -> String {
     match mode {
         UiMode::Apps => tr("C&opy program file (Alt+O)"),
         _ => tr("C&opy Args (Alt+O)"),
-    }
-}
-
-/// How the `(` mode's dropdown names a sort order.
-fn uninstall_sort_name(sort: UninstallSort) -> String {
-    match sort {
-        UninstallSort::Size => tr("Size, largest first"),
-        UninstallSort::Name => tr("Name"),
-        UninstallSort::InstallDate => tr("Install date, newest first"),
-        UninstallSort::Publisher => tr("Publisher"),
     }
 }
 
@@ -1282,12 +1238,7 @@ pub fn run_clicked(shell: &SharedShell) {
         return;
     }
 
-    let item = {
-        let s = shell.borrow();
-        let Some(index) = s.list.get_selection() else { return };
-        let Some(item) = s.items.get(index as usize).cloned() else { return };
-        item
-    };
+    let Some(item) = selected_item(shell) else { return };
 
     // A command written with `{{query}}`, or a snippet written with `{{any
     // name}}`, is a template rather than something that can be used as it

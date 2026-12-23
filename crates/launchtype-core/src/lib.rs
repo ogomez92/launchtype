@@ -25,6 +25,7 @@ pub mod realtime;
 pub mod search;
 pub mod settings;
 pub mod snippet_vars;
+pub mod sort;
 pub mod speech;
 pub mod stats;
 pub mod steam;

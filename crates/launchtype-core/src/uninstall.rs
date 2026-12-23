@@ -5,6 +5,9 @@
 
 use chrono::NaiveDate;
 
+use crate::i18n::tr;
+use crate::sort::SortOrder;
+
 /// How a program is removed, decided when it is listed.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum UninstallTarget {
@@ -55,14 +58,11 @@ pub enum UninstallSort {
     Publisher,
 }
 
-impl UninstallSort {
-    /// Dropdown order; the index of each is its position in the control.
-    pub const ALL: [UninstallSort; 4] =
-        [UninstallSort::Size, UninstallSort::Name, UninstallSort::InstallDate, UninstallSort::Publisher];
+impl SortOrder for UninstallSort {
+    const ALL: &'static [UninstallSort] =
+        &[UninstallSort::Size, UninstallSort::Name, UninstallSort::InstallDate, UninstallSort::Publisher];
 
-    /// How it is kept in settings.json. Strings, so a value this version does
-    /// not know falls back to size instead of failing the whole file.
-    pub fn key(self) -> &'static str {
+    fn key(self) -> &'static str {
         match self {
             UninstallSort::Size => "size",
             UninstallSort::Name => "name",
@@ -71,16 +71,13 @@ impl UninstallSort {
         }
     }
 
-    pub fn from_key(key: &str) -> UninstallSort {
-        UninstallSort::ALL.into_iter().find(|sort| sort.key() == key).unwrap_or_default()
-    }
-
-    pub fn index(self) -> usize {
-        UninstallSort::ALL.iter().position(|sort| *sort == self).unwrap_or(0)
-    }
-
-    pub fn from_index(index: usize) -> UninstallSort {
-        UninstallSort::ALL.get(index).copied().unwrap_or_default()
+    fn name(self) -> String {
+        match self {
+            UninstallSort::Size => tr("Size, largest first"),
+            UninstallSort::Name => tr("Name"),
+            UninstallSort::InstallDate => tr("Install date, newest first"),
+            UninstallSort::Publisher => tr("Publisher"),
+        }
     }
 }
 
@@ -273,7 +270,7 @@ mod tests {
 
     #[test]
     fn sort_keys_round_trip_and_unknown_falls_back_to_size() {
-        for sort in UninstallSort::ALL {
+        for &sort in UninstallSort::ALL {
             assert_eq!(UninstallSort::from_key(sort.key()), sort);
             assert_eq!(UninstallSort::from_index(sort.index()), sort);
         }
