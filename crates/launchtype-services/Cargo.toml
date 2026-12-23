@@ -20,6 +20,9 @@ base64 = "0.22"
 # their way to the child process (see bitwarden.rs).
 zeroize = { version = "1", features = ["alloc"] }
 dirs = "6"
+# Listing what is running for `<` mode (see tasks.rs). Not newer: 0.39 needs a
+# later Rust than the workspace asks for.
+sysinfo = { version = "0.38", default-features = false, features = ["system"] }
 open = "5"
 xcap = "0.8"
 image = { version = "0.25", default-features = false, features = ["jpeg"] }
@@ -43,6 +46,9 @@ windows = { version = "0.61", features = [
     "Win32_System_Com_StructuredStorage",
     "Win32_System_Variant",
     "Win32_System_Diagnostics_Debug",
+    # Ending processes for `<` mode, elevated if need be (see tasks.rs).
+    "Win32_System_Registry",
+    "Win32_System_Threading",
     "Win32_UI_Shell",
     "Win32_UI_Shell_PropertiesSystem",
     "Win32_UI_WindowsAndMessaging",
@@ -52,6 +58,10 @@ windows = { version = "0.61", features = [
 windows-core = "0.61"
 # Reading the uninstall entries in the registry for `(` mode (see uninstall.rs).
 winreg = "0.55"
+
+# Ending processes for `<` mode (see tasks.rs).
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
 
 # Listing and switching sound devices, and sounding a test tone through one,
 # for `{` and `}` modes (see audio_devices.rs).

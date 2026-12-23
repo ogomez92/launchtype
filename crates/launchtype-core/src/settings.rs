@@ -8,6 +8,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::sort::SortOrder;
 use crate::storage::atomic_write_json;
+use crate::tasks::TaskSort;
 use crate::uninstall::UninstallSort;
 
 /// Written with [`crate::portable`] placeholders so the default survives a
@@ -86,6 +87,8 @@ pub struct Settings {
     /// [`UninstallSort::key`] writes it. A string so that an
     /// order this version does not know falls back to size.
     pub uninstall_sort: String,
+    /// Task manager mode (`<`) sort order, kept the same way.
+    pub task_sort: String,
     /// UI language: `"system"` follows the OS locale, otherwise a catalog code
     /// such as `"en"` or `"es"`. Applied at startup.
     pub language: String,
@@ -146,6 +149,7 @@ impl Default for Settings {
             ai_model: DEFAULT_AI_MODEL.to_string(),
             command_sort_by_uses: false,
             uninstall_sort: UninstallSort::default().key().to_string(),
+            task_sort: TaskSort::default().key().to_string(),
             language: LANGUAGE_SYSTEM.to_string(),
             commands_file: DEFAULT_COMMANDS_FILE.to_string(),
             ssh_host: String::new(),

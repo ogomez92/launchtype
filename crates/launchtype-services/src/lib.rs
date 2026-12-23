@@ -24,6 +24,7 @@ pub mod sounds;
 pub mod ssh;
 pub mod steam;
 pub mod stores;
+pub mod tasks;
 pub mod transcribe;
 pub mod uninstall;
 pub mod vault;

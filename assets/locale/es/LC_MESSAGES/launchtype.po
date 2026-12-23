@@ -4284,3 +4284,71 @@ msgstr "Windows no dejó arrancar el desinstalador, o se canceló el aviso de ad
 #: crates/launchtype-services/src/uninstall.rs
 msgid "Windows could not start {program} (error {code})"
 msgstr "Windows no pudo arrancar {program} (error {code})"
+
+#: crates/launchtype-app/src/shell.rs
+msgid "task manager mode, press enter on a task to end it"
+msgstr "modo de administrador de tareas, pulsa intro en una tarea para finalizarla"
+
+#: crates/launchtype-app/src/shell.rs
+msgid "Task manager"
+msgstr "Administrador de tareas"
+
+#: crates/launchtype-core/src/sort.rs
+msgid "Sort tasks by:"
+msgstr "Ordenar tareas por:"
+
+#: crates/launchtype-core/src/tasks.rs
+msgid "Memory, most first"
+msgstr "Memoria, de más a menos"
+
+#: crates/launchtype-core/src/tasks.rs
+msgid "CPU, most first"
+msgstr "CPU, de más a menos"
+
+#: crates/launchtype-core/src/tasks.rs
+msgid "Instances, most first"
+msgstr "Instancias, de más a menos"
+
+#: crates/launchtype-core/src/tasks.rs
+msgid "{count} instances"
+msgstr "{count} instancias"
+
+#: crates/launchtype-core/src/tasks.rs
+msgid "{percent:.1f}% CPU"
+msgstr "{percent:.1f}% de CPU"
+
+#: crates/launchtype-app/src/task_flows.rs
+msgid "Type the name of a task or arrow to it first"
+msgstr "Primero escribe el nombre de una tarea o ve a ella con las flechas"
+
+#: crates/launchtype-app/src/task_flows.rs
+msgid "Still ending the last task"
+msgstr "Todavía finalizando la última tarea"
+
+#: crates/launchtype-app/src/task_flows.rs
+msgid "Ending {name}"
+msgstr "Finalizando {name}"
+
+#: crates/launchtype-app/src/task_flows.rs
+msgid "{name} ended"
+msgstr "{name} finalizada"
+
+#: crates/launchtype-app/src/task_flows.rs
+msgid "{name} ended, {count} instances"
+msgstr "{name} finalizada, {count} instancias"
+
+#: crates/launchtype-app/src/task_flows.rs
+msgid "{name} was no longer running"
+msgstr "{name} ya no se estaba ejecutando"
+
+#: crates/launchtype-app/src/task_flows.rs
+msgid "{name} was not ended, it needs administrator rights"
+msgstr "{name} no se ha finalizado, necesita permisos de administrador"
+
+#: crates/launchtype-app/src/task_flows.rs
+msgid "Could not end {name}"
+msgstr "No se pudo finalizar {name}"
+
+#: crates/launchtype-services/src/tasks.rs
+msgid "Launchtype needs administrator rights to end {name}."
+msgstr "Launchtype necesita permisos de administrador para finalizar {name}."

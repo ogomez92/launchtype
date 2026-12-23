@@ -18,6 +18,7 @@ use launchtype_core::search::{exact_shortcut_match, fuzzy_search};
 use launchtype_core::settings::Settings;
 use launchtype_core::sort::SortOrder;
 use launchtype_core::stats::stats_labels;
+use launchtype_core::tasks::{group, sort_tasks, Process, Task, TaskSort};
 use launchtype_core::uninstall::{sort_programs, InstalledProgram, UninstallSort, UninstallTarget};
 use launchtype_core::units;
 use launchtype_core::vault::{EntryInfo, EntryKind, VaultSession};
@@ -128,6 +129,9 @@ pub enum ItemKind {
     UninstallApp { target: UninstallTarget },
     /// A `(` row that does something: say it is still loading, or reload.
     UninstallAction { action: &'static str },
+    /// A running program in `<` mode; Enter ends every instance of it. The
+    /// item's id is the program's file name.
+    Task,
     Screenshot { action: &'static str },
     Timer,
     Alarm,
@@ -190,6 +194,7 @@ impl ItemKind {
                 | ItemKind::Checked
                 // The size is last, and a long name would clip it away.
                 | ItemKind::SteamUninstall { .. }
+                | ItemKind::Task
                 | ItemKind::UninstallApp { .. }
                 | ItemKind::UninstallAction { .. }
                 | ItemKind::SteamMissingAction { .. }
@@ -252,6 +257,10 @@ pub struct ModeController {
     /// An uninstaller has been started since the list was loaded, so the next
     /// visit loads it again.
     pub uninstall_stale: bool,
+    /// What was running when `<` was entered, or when a task was last ended,
+    /// kept in `task_sort` order.
+    tasks: Vec<Task>,
+    task_sort: TaskSort,
     /// Everything the OS says is installed. Refreshed on entering `@` and held
     /// for the keystrokes that follow — the scan costs a few hundred
     /// milliseconds, which is fine once per visit and not once per letter.
@@ -309,6 +318,8 @@ impl ModeController {
             uninstall: UninstallState::NotLoaded,
             uninstall_sort: UninstallSort::default(),
             uninstall_stale: false,
+            tasks: Vec::new(),
+            task_sort: TaskSort::default(),
             apps: Vec::new(),
             app_shortcuts,
             sounds,
@@ -379,6 +390,20 @@ impl ModeController {
         if let UninstallState::Loaded(programs) = &mut self.uninstall {
             sort_programs(programs, self.uninstall_sort);
         }
+        self.task_sort = TaskSort::from_key(&settings.task_sort);
+        sort_tasks(&mut self.tasks, self.task_sort);
+    }
+
+    /// Read what is running. Takes a fifth of a second, which is how long CPU
+    /// use is measured for.
+    pub fn rescan_tasks(&mut self) {
+        self.set_tasks(&launchtype_services::tasks::scan());
+    }
+
+    /// Hold what is running, in the order the dropdown asks for.
+    pub fn set_tasks(&mut self, processes: &[Process]) {
+        self.tasks = group(processes, &launchtype_services::tasks::own_name());
+        sort_tasks(&mut self.tasks, self.task_sort);
     }
 
     /// Rescan the installed applications, less the Steam games `,` mode owns.
@@ -403,6 +428,7 @@ impl ModeController {
             UiMode::SteamUninstall => self.steam_uninstall_items(search),
             UiMode::Apps => self.app_items(search),
             UiMode::UninstallApps => self.uninstall_items(search),
+            UiMode::Tasks => self.task_items(search),
             UiMode::Screenshots => self.screenshot_items(search),
             UiMode::Timers => self.timer_items(search),
             UiMode::Alarms => self.alarm_items(search),
@@ -691,6 +717,25 @@ impl ModeController {
         let mut rows: Vec<Item> = programs.iter().map(row).collect();
         rows.push(uninstall_action_item(tr("Reload the list of installed apps"), "refresh"));
         rows
+    }
+
+    /// What is running, in the order the dropdown asks for. Typing searches
+    /// the names alone, so a digit never matches a size or a count.
+    fn task_items(&self, search: &str) -> Vec<Item> {
+        let mut tasks: Vec<&Task> = self.tasks.iter().collect();
+        if !search.is_empty() {
+            tasks = fuzzy_search(&fold(search), tasks, |task| fold(task.display_name()));
+            self.sounds.play("type");
+        }
+        tasks
+            .into_iter()
+            .map(|task| Item {
+                name: task.label(self.task_sort),
+                shortcut: String::new(),
+                id: task.name.clone(),
+                kind: ItemKind::Task,
+            })
+            .collect()
     }
 
     /// Installed applications. Entering the mode has normally scanned already;
@@ -1100,6 +1145,7 @@ mod tests {
         let kinds = [
             ItemKind::Timer,
             ItemKind::Stat,
+            ItemKind::Task,
             ItemKind::UninstallApp {
                 target: launchtype_core::uninstall::UninstallTarget::Command(String::new()),
             },

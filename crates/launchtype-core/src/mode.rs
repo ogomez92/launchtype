@@ -20,6 +20,9 @@ pub enum UiMode {
     /// Every installed program, largest first by default, to run its
     /// uninstaller with Enter. Loaded in the background on entering the mode.
     UninstallApps,
+    /// The programs running right now, most memory first by default, to end
+    /// every instance of one with Enter (see [`crate::tasks`]).
+    Tasks,
     Screenshots,
     Timers,
     Alarms,
@@ -80,6 +83,7 @@ impl UiMode {
             UiMode::SteamUninstall => ')',
             UiMode::Apps => '@',
             UiMode::UninstallApps => '(',
+            UiMode::Tasks => '<',
             UiMode::Screenshots => '\'',
             UiMode::Timers => '[',
             UiMode::Alarms => ']',
@@ -102,7 +106,7 @@ impl UiMode {
 
     /// Every user-selectable mode, in the order shown by the modes menu.
     /// Regions is excluded (no trigger).
-    pub const MENU_MODES: [UiMode; 24] = [
+    pub const MENU_MODES: [UiMode; 25] = [
         UiMode::Commands,
         UiMode::Snippets,
         UiMode::Clipboard,
@@ -111,6 +115,7 @@ impl UiMode {
         UiMode::SteamUninstall,
         UiMode::Apps,
         UiMode::UninstallApps,
+        UiMode::Tasks,
         UiMode::Screenshots,
         UiMode::Timers,
         UiMode::Alarms,
@@ -144,6 +149,7 @@ mod tests {
         assert_eq!(UiMode::from_trigger_char(')'), Some(UiMode::SteamUninstall));
         assert_eq!(UiMode::from_trigger_char('@'), Some(UiMode::Apps));
         assert_eq!(UiMode::from_trigger_char('('), Some(UiMode::UninstallApps));
+        assert_eq!(UiMode::from_trigger_char('<'), Some(UiMode::Tasks));
         assert_eq!(UiMode::from_trigger_char('\''), Some(UiMode::Screenshots));
         assert_eq!(UiMode::from_trigger_char('['), Some(UiMode::Timers));
         assert_eq!(UiMode::from_trigger_char(']'), Some(UiMode::Alarms));

@@ -96,6 +96,9 @@ fn platform_scan() -> Vec<App> {
     windows_apps::apps_folder()
 }
 
+#[cfg(windows)]
+pub(crate) use windows_apps::ComGuard;
+
 /// Windows: enumerate the shell's Applications folder.
 ///
 /// The folder is virtual, so there is nothing to read off disk — it is bound to
@@ -140,10 +143,10 @@ mod windows_apps {
     /// `S_FALSE` — still ours to balance — or `RPC_E_CHANGED_MODE`, which is not:
     /// uninitialising an apartment we did not open would take the clipboard and
     /// the file dialogs down with it.
-    struct ComGuard(bool);
+    pub struct ComGuard(bool);
 
     impl ComGuard {
-        fn new() -> ComGuard {
+        pub fn new() -> ComGuard {
             // SAFETY: callable on any thread at any time; the returned HRESULT
             // says whether this call is the one that has to undo it.
             let hr: HRESULT = unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED) };

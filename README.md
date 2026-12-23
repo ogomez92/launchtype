@@ -414,6 +414,24 @@ The "Sort apps by" dropdown after the list, shown only in this mode like the sor
 
 To go back to commands mode, press the period key (.).
 
+## Task manager
+
+Typing `<` (less than) lists the programs that are running, and Enter on one ends it. A program running several times over is one row that says how many instances it has (`chrome, 1.5 GB, 12 instances`), and ending it ends all of them. Typing searches the program names.
+
+The window stays open and says how it went. The input field is then empty and has the focus again, so pressing Enter twice never ends a second task: with nothing typed, Enter in the input field ends nothing until you have arrowed to a task.
+
+**Ending is immediate, and unsaved work in that program is lost.** On Windows the program is terminated, as Task Manager's "End task" does. On macOS it is asked to quit first, and forced to if it is still there three seconds later.
+
+Launchtype tries with your own rights first. If the program will not end that way, because it belongs to another user or runs as administrator, Launchtype asks for administrator rights: the UAC prompt on Windows, the password dialog on macOS. Turn it down and the program is left running. A few security programs protect themselves even from an administrator, and those are reported as not ended.
+
+The "Sort tasks by" dropdown after the list orders it by memory (the default), CPU, name or number of instances. Sorted by CPU, each row says its share of the whole computer instead of its memory. The choice is remembered. CPU use is measured for a fifth of a second as you enter the mode, so it is what each program was using at that moment.
+
+The list does not change while you are reading it. It is read again when a task has been ended, and when you type `<` again.
+
+Programs the computer cannot run without are left out, because ending one crashes the machine or signs you out: on Windows `csrss`, `lsass`, `services`, `smss`, `svchost`, `wininit`, `winlogon` and the system's own processes; on macOS `kernel_task`, `launchd`, `loginwindow` and `WindowServer`. So is Launchtype itself, which has an Exit button.
+
+To go back to commands mode, press the period key (.).
+
 ## Screenshots
 
 Screenshot mode can be accessed by pressing ' (apostrophe) in the input field. The window hides itself before capturing, so Launchtype never appears in the shot. Eight actions are available, each with a number as its shortcut:
@@ -738,6 +756,7 @@ The app has several modes, each accessed by typing a special character in the in
 | `)` | Uninstall Steam games | Uninstall installed Steam games, largest first |
 | `@` | Applications | Launch any program installed on this machine |
 | `(` | Uninstall apps | Uninstall installed programs, largest first, or by name, install date or publisher |
+| `<` | Task manager | End running programs, every instance at once, sorted by memory, CPU, name or instances |
 | `'` | Screenshots | Capture, describe or crop a window or the full screen |
 | `[` | Timers | Count down for X minutes (one-shot or repeating), or sound every so often as a stopwatch |
 | `]` | Alarms | Fire at a time of day (24-hour) |

@@ -22,7 +22,7 @@ behavioral reference: when in doubt, compare side by side on the same data.
 - [ ] Typing into the input field echoes normally
 - [ ] The results list has no label of its own: arrowing through it speaks only
       the items, never a "Results" prefix (and never "Sort commands by:")
-- [ ] Every mode trigger speaks its announcement (- ? . , @ ' [ ] # + ! : $ = * _ / ")
+- [ ] Every mode trigger speaks its announcement (- ? . , @ ( < ' [ ] # + ! : $ = * _ / ")
 - [ ] Typing a search speaks the first result; multiple results speak
       "{first}, {n} search results shown, use down arrow..."
 - [ ] Down arrow in the input field focuses the result after the selected one
@@ -31,7 +31,9 @@ behavioral reference: when in doubt, compare side by side on the same data.
 
 ## Modes
 - [ ] Commands: run (window hides), run_count increments, stats mode reflects it
-- [ ] Sort combobox appears only in commands mode; choice persists across restarts
+- [ ] Sort combobox appears only in commands, `(` and `<` modes, and the
+      screen reader names what it sorts in each ("Sort commands by:", "Sort
+      apps by:", "Sort tasks by:"); each choice persists across restarts
 - [ ] "Open in Terminal (Alt+T)" appears only in commands mode; on a command
       whose argument is a folder it opens the terminal there, on a file
       argument its containing folder, and with neither it speaks
@@ -72,6 +74,18 @@ behavioral reference: when in doubt, compare side by side on the same data.
       removes it, announces "Name uninstalled" and drops it from the list
 - [ ] `(` macOS: bundles in /Applications are listed with sizes; Yes moves the
       bundle to the Trash
+- [ ] Task manager (`<`): running programs are listed, most memory first, with
+      the number of instances ("chrome, 1.5 GB, 12 instances"); svchost, csrss,
+      lsass and Launchtype itself are not there
+- [ ] `<` then Enter straight away ends nothing and says to type a name or
+      arrow to a task first
+- [ ] `<` Enter on a program with several windows: "Ending", then "Name ended,
+      N instances", all of them gone, and focus back in the empty input field;
+      Enter again ends nothing
+- [ ] `<` Enter on a program running as administrator: the UAC prompt (macOS:
+      the password dialog); Yes ends every instance, No says it was not ended
+      and leaves it running
+- [ ] `<` sort dropdown: CPU puts a busy program on top with its percentage
 - [ ] Applications: `@` announces the mode and lists what the Start Menu lists
       (Windows: desktop programs, Store apps and the synthesised entries like
       Task Manager; macOS: what Launchpad shows)

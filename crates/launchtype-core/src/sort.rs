@@ -8,6 +8,7 @@
 use crate::i18n::tr;
 use crate::mode::UiMode;
 use crate::settings::Settings;
+use crate::tasks::TaskSort;
 use crate::uninstall::UninstallSort;
 
 /// The orders one mode's list can be shown in.
@@ -67,6 +68,9 @@ impl SortMenu {
                 tr("Sort apps by:"),
                 UninstallSort::from_key(&settings.uninstall_sort),
             )),
+            UiMode::Tasks => {
+                Some(SortMenu::new(tr("Sort tasks by:"), TaskSort::from_key(&settings.task_sort)))
+            }
             _ => None,
         }
     }
@@ -79,6 +83,7 @@ pub fn choose(mode: UiMode, index: usize, settings: &mut Settings) {
         UiMode::UninstallApps => {
             settings.uninstall_sort = UninstallSort::from_index(index).key().to_string()
         }
+        UiMode::Tasks => settings.task_sort = TaskSort::from_index(index).key().to_string(),
         _ => {}
     }
 }
@@ -97,7 +102,7 @@ mod tests {
 
     #[test]
     fn only_these_modes_have_a_dropdown() {
-        assert_eq!(sortable_modes(), [UiMode::Commands, UiMode::UninstallApps]);
+        assert_eq!(sortable_modes(), [UiMode::Commands, UiMode::UninstallApps, UiMode::Tasks]);
     }
 
     #[test]
@@ -115,6 +120,14 @@ mod tests {
             ["Size, largest first", "Name", "Install date, newest first", "Publisher"]
         );
         assert_eq!(apps.selected, 0);
+
+        let tasks = SortMenu::for_mode(UiMode::Tasks, &settings).unwrap();
+        assert_eq!(tasks.label, "Sort tasks by:");
+        assert_eq!(
+            tasks.options,
+            ["Memory, most first", "CPU, most first", "Name", "Instances, most first"]
+        );
+        assert_eq!(tasks.selected, 0);
     }
 
     /// Whatever is picked is what the dropdown shows the next time, in every

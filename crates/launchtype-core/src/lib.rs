@@ -30,6 +30,7 @@ pub mod speech;
 pub mod stats;
 pub mod steam;
 pub mod storage;
+pub mod tasks;
 pub mod timers;
 pub mod totp;
 pub mod uninstall;

@@ -15,6 +15,7 @@ mod shell;
 mod speech;
 mod ssh_flows;
 mod steam_flows;
+mod task_flows;
 mod uninstall_flows;
 mod vault_flows;
 

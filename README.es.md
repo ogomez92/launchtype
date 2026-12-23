@@ -414,6 +414,24 @@ La lista desplegable "Ordenar aplicaciones por", detrás de la lista y visible s
 
 Para volver a comandos, pulsa la tecla punto (.).
 
+## Administrador de tareas
+
+Escribir `<` (menor que) lista los programas que se están ejecutando, e Intro sobre uno lo finaliza. Un programa que se está ejecutando varias veces es una sola fila que dice cuántas instancias tiene (`chrome, 1.5 GB, 12 instancias`), y al finalizarlo se finalizan todas. Escribir busca por el nombre del programa.
+
+La ventana se queda abierta y dice qué ha pasado. Después la caja queda vacía y con el foco, así que pulsar Intro dos veces nunca finaliza una segunda tarea: sin nada escrito, Intro en la caja no finaliza nada hasta que hayas ido a una tarea con las flechas.
+
+**Se finaliza en el acto, y lo que no hayas guardado en ese programa se pierde.** En Windows se termina el programa, igual que hace "Finalizar tarea" en el Administrador de tareas. En macOS primero se le pide que se cierre, y se le obliga si sigue ahí tres segundos después.
+
+Launchtype lo intenta primero con tus propios permisos. Si así el programa no se deja finalizar, porque es de otro usuario o se ejecuta como administrador, Launchtype pide permisos de administrador: el aviso de UAC en Windows, el diálogo de la contraseña en macOS. Si dices que no, el programa sigue en marcha. Algunos programas de seguridad se protegen incluso de un administrador, y de esos se avisa que no se han podido finalizar.
+
+La lista desplegable "Ordenar tareas por", detrás de la lista, ordena por memoria (la opción por defecto), CPU, nombre o número de instancias. Al ordenar por CPU, cada fila dice qué parte de todo el ordenador está usando en lugar de su memoria. La elección se recuerda. El uso de CPU se mide durante una quinta parte de segundo al entrar al modo, así que es lo que cada programa estaba usando en ese momento.
+
+La lista no cambia mientras la lees. Se vuelve a leer después de finalizar una tarea, y al escribir `<` otra vez.
+
+Se dejan fuera los programas sin los que el ordenador no puede funcionar, porque finalizar uno bloquea el equipo o cierra tu sesión: en Windows `csrss`, `lsass`, `services`, `smss`, `svchost`, `wininit`, `winlogon` y los procesos propios del sistema; en macOS `kernel_task`, `launchd`, `loginwindow` y `WindowServer`. También el propio Launchtype, que tiene un botón Salir.
+
+Para volver a comandos, pulsa la tecla punto (.).
+
 ## Capturas de pantalla
 
 El modo de capturas de pantalla se abre escribiendo ' (apóstrofo) en la caja. La ventana se oculta antes de capturar, así que Launchtype nunca sale en la imagen. Hay ocho acciones, cada una con un número como acceso abreviado:
@@ -738,6 +756,7 @@ La aplicación tiene varios modos, cada uno accesible escribiendo un carácter e
 | `)` | Desinstalar juegos de Steam | Desinstalar juegos de Steam instalados, los más grandes primero |
 | `@` | Aplicaciones | Lanzar cualquier programa instalado en este equipo |
 | `(` | Desinstalar aplicaciones | Desinstalar programas instalados, los más grandes primero, o por nombre, fecha de instalación o editor |
+| `<` | Administrador de tareas | Finalizar programas en ejecución, todas sus instancias a la vez, ordenados por memoria, CPU, nombre o instancias |
 | `'` | Capturas | Capturar, describir o recortar una ventana o la pantalla completa |
 | `[` | Temporizadores | Cuenta atrás de X minutos (una vez o repetitiva), o un cronómetro que suena cada cierto tiempo |
 | `]` | Alarmas | Se disparan a una hora del día (formato 24 horas) |

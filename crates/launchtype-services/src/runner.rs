@@ -233,7 +233,7 @@ fn shell_execute_runas(path: &str, args: &[String], cwd: &Path) -> Result<(), Ru
 /// themselves. An empty argument becomes `""`, which is the only way to pass
 /// one at all.
 #[cfg(windows)]
-fn quote_argument(arg: &str) -> String {
+pub(crate) fn quote_argument(arg: &str) -> String {
     if !arg.is_empty() && !arg.contains([' ', '\t', '"']) {
         return arg.to_string();
     }

@@ -1044,6 +1044,7 @@ fn apply_mode_switch(s: &mut Shell, new_mode: UiMode) -> ModeEntry {
         // cannot reach the app you installed this morning. The walk runs
         // while the announcement above is still being spoken.
         UiMode::Apps => s.controller.rescan_apps(),
+        UiMode::Tasks => s.controller.rescan_tasks(),
         UiMode::AudioInputs => s.controller.rescan_audio_devices(Direction::Input),
         UiMode::AudioOutputs => s.controller.rescan_audio_devices(Direction::Output),
         UiMode::Ssh => entry = ModeEntry::Ssh,
@@ -1113,6 +1114,7 @@ fn mode_announcement(mode: UiMode) -> String {
         }
         UiMode::Apps => tr("applications mode, type the name of a program to launch it"),
         UiMode::UninstallApps => tr("uninstall apps mode, press enter on an app to uninstall it"),
+        UiMode::Tasks => tr("task manager mode, press enter on a task to end it"),
         UiMode::Screenshots => tr("screenshots mode"),
         UiMode::Timers => tr("timers mode"),
         UiMode::Alarms => tr("alarms mode"),
@@ -1179,6 +1181,7 @@ fn mode_name(mode: UiMode) -> String {
         UiMode::SteamUninstall => tr("Uninstall Steam games"),
         UiMode::Apps => tr("Applications"),
         UiMode::UninstallApps => tr("Uninstall apps"),
+        UiMode::Tasks => tr("Task manager"),
         UiMode::Screenshots => tr("Screenshots"),
         UiMode::Timers => tr("Timers"),
         UiMode::Alarms => tr("Alarms"),
@@ -1392,6 +1395,7 @@ pub fn run_clicked(shell: &SharedShell) {
         ItemKind::CalendarAction { action } => crate::calendar_flows::run_action(shell, action),
         ItemKind::SteamMissingAction { action } => crate::steam_flows::run_action(shell, action),
         ItemKind::UninstallAction { action } => crate::uninstall_flows::run_action(shell, action),
+        ItemKind::Task => crate::task_flows::end_task(shell, &item.id),
         // A Store app or a bundle goes without the program asking, so it is
         // asked about here, and the window stays up to hear how it went.
         ItemKind::UninstallApp { target } if target.needs_confirmation() => {
