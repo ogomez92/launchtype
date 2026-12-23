@@ -12,3 +12,9 @@ __pycache__/
 
 # fixtures are real data and ARE committed
 !/fixtures/**
+
+# macOS Finder metadata
+.DS_Store
+
+# stray copy of assets/sounds left next to a dev-run binary
+/sounds/
