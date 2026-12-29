@@ -1999,6 +1999,7 @@ pub fn exit_app(shell: &SharedShell) {
     if let Some(mut locker) = s.vault_locker.take() {
         locker.stop();
     }
+    crate::vault_flows::clear_clipboard_on_exit();
     s.frame.close(true);
 }
 

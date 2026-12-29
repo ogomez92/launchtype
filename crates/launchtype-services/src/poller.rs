@@ -33,18 +33,20 @@ impl ClipboardPoller {
                         Err(RecvTimeoutError::Timeout) => {}
                     }
                     let Some(ctx) = ctx.as_ref() else { continue };
+                    // Vault secrets are also refused by value, but only for as
+                    // long as the app that copied them runs: this is what
+                    // stops one left on the clipboard from being recorded by
+                    // the next run.
+                    if crate::clipboard::holds_secret(ctx) {
+                        continue;
+                    }
                     let Ok(value) = ctx.get_text() else { continue };
 
-                    let snapshot = {
-                        let mut history = history.lock().unwrap();
-                        if history.observe(&value) {
-                            Some(history.items().to_vec())
-                        } else {
-                            None
-                        }
-                    };
-                    if let Some(items) = snapshot {
-                        let _ = atomic_write_json(&storage_path, &items, None);
+                    // Written with the lock held: copying a vault secret
+                    // rewrites this file too, to take the secret out of it.
+                    let mut history = history.lock().unwrap();
+                    if history.observe(&value) {
+                        let _ = atomic_write_json(&storage_path, &history.items(), None);
                     }
                 }
             })

@@ -695,6 +695,14 @@ Add, Edit and Delete work the way they do everywhere else in the app. Each entry
 
 Once open, the vault relocks by itself after five idle minutes and the key is wiped from memory — not merely ignored — by a background timer, so walking away from the machine closes it. Set the timeout to 0 in Settings and it will ask for the master password on every single copy. "Lock the vault now" and "Change the master password" sit at the bottom of the list; changing the password is instant, because the entries are not encrypted with the password itself (see below).
 
+### On two computers
+
+The vault can live in a folder that a sync tool keeps the same on two computers. Three things to know:
+
+- **Let the first sync finish before you press `*` on the second computer.** With no `vault.meta` there yet, Launchtype offers to set up a new vault, and says to cancel if you already have one elsewhere. A new vault has a key of its own, and if its `vault.meta` syncs back over the original, nothing opens the old entries any more. A `vault.meta` that is already in the folder is never written over when setting up.
+- **If you change the same entry on both computers before they sync**, most tools keep both versions. The second one is listed as "name (conflict copy)". Delete the version you do not want, and the one that is left becomes the entry.
+- **Files that do not open are counted**, when you unlock and in a row at the end of the list. Usually they are still on their way: lock the vault and unlock it again once the sync has finished. A list that is already open does not notice files that arrive later, either.
+
 ### Files and folders
 
 The vault can also keep documents next to the passwords: scanned IDs, a printer manual, a folder of tax returns. Press Add and choose "A file" or "A folder" under "This entry holds" (the secret field is then switched off), type a name and an optional shortcut, and press OK. You are then asked which file or folder. If you leave the name empty, the entry takes the file's own name. A copy is encrypted in; the original is left where it was, so delete it yourself if it should not stay on disk unencrypted. A folder is stored with everything inside it, including empty subfolders; links inside it are not followed. Each file or folder can be up to 200 MB.
@@ -723,20 +731,21 @@ Nothing already in the vault is changed: an entry whose name is taken is skipped
 
 ### Copying, and the clipboard
 
-Handing a password over means putting it on the clipboard, and that is a genuinely exposed place to leave one. Two things happen around each copy:
+Handing a password over means putting it on the clipboard, and that is a genuinely exposed place to leave one. Three things happen around each copy:
 
 - **It never reaches clipboard history.** The history poller is told to refuse that exact value before the clipboard is written, so `?` mode never lists it and it never lands in `clipboard_history.json`. Without this, every password you looked up would end up in a plain JSON file next to the app.
-- **It comes back off the clipboard.** Thirty seconds later (configurable in Settings, 0 to switch it off) the clipboard is cleared — but only if the secret is still what is on it, so anything you copied in the meantime is left alone.
+- **It is marked as a secret.** That keeps it out of Windows' own clipboard history (Win+V) and synced clipboard, and tells other clipboard managers to leave it alone. `?` mode follows the same mark, so passwords copied from a password manager that sets it are not recorded either.
+- **It comes back off the clipboard.** Thirty seconds later (configurable in Settings, 0 to switch it off), or when you exit Launchtype if that comes first, the clipboard is cleared — but only if the secret is still what is on it, so anything you copied in the meantime is left alone.
 
 ### How it is encrypted
 
 Worth stating plainly, since "encrypted" on its own means very little:
 
 - The master password is stretched with **Argon2id** at 256 MiB and four passes — about half a second per unlock on a normal machine, and the reason guessing it is expensive on the hardware someone would bring to the job. Each vault records the cost it was made with, so raising it later does not orphan an existing vault.
-- That gives a master key which does nothing but unwrap a random 32-byte **vault key**; the entries are sealed with that one. This is why changing the master password rewrites one small file instead of re-encrypting everything.
+- That gives a master key which does nothing but unwrap a random 32-byte **vault key**; the entries are sealed with that one. This is why changing the master password rewrites one small file instead of re-encrypting everything. It also means the old password still opens an old copy of the vault, such as a backup or a version kept by a sync service: if somebody may know it, delete those copies and change the passwords stored in the vault.
 - Each entry is a separate file sealed with **AES-256-GCM** under a fresh random nonce, so tampering with one is detected rather than trusted.
-- **Entry names are inside the ciphertext too.** Files are named after a random uuid, not after the entry, because a folder listing full of `amazon.enc` and `work-vpn.enc` gives away most of what a password list is worth. Someone who gets the folder learns how many entries there are and roughly how long each one is — nothing else. The uuid is authenticated alongside the contents, so entry files cannot be swapped around either.
-- **The dates give nothing away either.** Every file the vault writes gets a random date between 1980 and 2005 as its modified, last-accessed and (on Windows) created date, and reading an entry puts its last-accessed date back. A folder listing does not show which entries are newest, recently changed or recently used. A changed file always gets a new date, so backup and sync tools that compare size and date still pick it up. Tools that only copy files with a *newer* date (`xcopy /D`, `rsync -u`) will miss changes.
+- **Entry names are inside the ciphertext too.** Files are named after a random uuid, not after the entry, because a folder listing full of `amazon.enc` and `work-vpn.enc` gives away most of what a password list is worth. Someone who gets the folder learns how many entries there are, roughly how long each one is and when it last changed — nothing else. The uuid is authenticated alongside the contents, so entry files cannot be swapped around either.
+- **The dates are real.** Each file's modified date is when that entry was last changed, and nothing else in Launchtype touches it: unlocking the vault or copying a secret leaves every modified date alone. Sync tools depend on that to carry the vault between two computers. It does mean someone who gets the folder can see when each entry last changed, though not which entry it is.
 - Decrypted text exists only in memory, in buffers that wipe themselves when dropped, and only one secret is decrypted at a time — unlocking reads the names, not the secrets.
 - A file or folder goes in a `<uuid>.blob` file next to its entry, sealed with AES-256-GCM in 64 KiB chunks under a random key made for that file alone. That key is stored only inside the entry's own encrypted payload, so a blob opens only through its entry. Each chunk's nonce carries its position and whether it is the last one, so reordering, swapping or cutting off chunks is detected. A folder is zipped straight into the encryption; the zip is never on disk unencrypted. Someone with the vault folder learns roughly how big each document is, but not its name or type.
 

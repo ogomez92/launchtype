@@ -4,13 +4,15 @@
 //! to be chosen); after that the results list is the entry names and Enter
 //! copies the secret behind the selected one.
 //!
-//! Copying is the whole point and also the risk, so the copy path does three
+//! Copying is the whole point and also the risk, so the copy path does four
 //! things beyond writing the clipboard: it tells the clipboard history to
 //! never record that value — otherwise the 100ms poller would write the
-//! password straight into `clipboard_history.json`, in the clear — it takes
-//! the secret back off the clipboard a configurable number of seconds later
-//! unless something else has been copied since, and it re-locks the vault when
-//! the timeout is set to zero.
+//! password straight into `clipboard_history.json`, in the clear — it marks
+//! the value as a secret for every other clipboard history, Windows' own
+//! included, it takes the secret back off the clipboard a configurable number
+//! of seconds later (or on exit, if that comes first) unless something else
+//! has been copied since, and it re-locks the vault when the timeout is set to
+//! zero.
 //!
 //! Files and folders kept in the vault are never opened from it. Enter on one
 //! asks where to save it and decrypts it there, so the only plaintext copy is
@@ -21,7 +23,9 @@ use std::sync::{Arc, Mutex};
 
 use launchtype_core::bitwarden::{plan_import, BwItem, ImportPlan};
 use launchtype_core::bitwarden_export::{read_export, Export, ExportError, ProtectedExport};
+use launchtype_core::clipboard_history::{fingerprint, HISTORY_FILE};
 use launchtype_core::i18n::{format_args, tr, Arg};
+use launchtype_core::storage::atomic_write_json;
 use launchtype_core::totp::Totp;
 use launchtype_core::vault::{EntryKind, VaultError, VaultSession};
 use launchtype_core::vault_blob::MAX_BLOB_BYTES;
@@ -96,6 +100,7 @@ pub fn run_action(shell: &SharedShell, action: &str) {
         "add" => add_entry(shell),
         "password" => change_password(shell),
         "import" => import_bitwarden_export(shell),
+        "unreadable" => explain_unreadable(shell),
         other => log::warn!("unknown vault action {other:?}"),
     }
 }
@@ -137,6 +142,11 @@ fn create_vault(shell: &SharedShell) {
     }
 
     let Some(passwords) = dialogs::vault_password_dialog(&frame, false) else { return };
+    // A sync may have been at work while the password was being typed.
+    let more_orphans = vault.lock().unwrap().orphan_count();
+    if more_orphans > orphans && !dialogs::confirm_vault_orphans(&frame, more_orphans) {
+        return;
+    }
     let now = shell.borrow().controller.clock.now();
     let result = vault.lock().unwrap().create(&passwords.new, now);
     match result {
@@ -145,19 +155,45 @@ fn create_vault(shell: &SharedShell) {
             speak_now(&tr("The vault is ready and unlocked."), true);
             update_list(shell);
         }
-        Err(error) => report(shell, &error),
+        Err(error) => {
+            report(shell, &error);
+            // If a vault has just arrived, the row now offers to unlock it.
+            update_list(shell);
+        }
     }
 }
 
 fn announce_unlocked(shell: &SharedShell, vault: &Arc<Mutex<VaultSession>>) {
-    let count = vault.lock().unwrap().entries().len();
+    let (count, conflicts, unreadable) = {
+        let vault = vault.lock().unwrap();
+        let conflicts = vault.entries().iter().filter(|entry| entry.conflict).count();
+        (vault.entries().len(), conflicts, vault.unreadable())
+    };
+    let count_in = |text: String, count: usize| {
+        format_args(&text, &[("count", Arg::Int(count as i64))])
+    };
+    let mut spoken = count_in(tr("Vault unlocked, {count} entries"), count);
+    if conflicts > 0 {
+        spoken.push_str(". ");
+        spoken.push_str(&count_in(tr("Conflict copies: {count}"), conflicts));
+    }
+    if unreadable > 0 {
+        spoken.push_str(". ");
+        spoken.push_str(&count_in(
+            tr("Files in the vault folder that could not be opened: {count}"),
+            unreadable,
+        ));
+    }
     shell.borrow().sounds.play("match");
-    speak_now(
-        &format_args(
-            &tr("Vault unlocked, {count} entries"),
-            &[("count", Arg::Int(count as i64))],
-        ),
-        true,
+    speak_now(&spoken, true);
+}
+
+/// Enter on the row that counts the files this vault cannot open.
+fn explain_unreadable(shell: &SharedShell) {
+    report_error(
+        shell,
+        &tr("Vault"),
+        &tr("Some files in the vault folder do not open with this vault's key. If the folder is still syncing, wait for it to finish, then lock the vault and unlock it again.\n\nIf they still do not open, they are damaged or belong to another vault. That happens when a new vault was set up before the first one had finished copying: its vault.meta has replaced the original. Put the original vault.meta back from a backup or from the other computer."),
     );
 }
 
@@ -460,8 +496,16 @@ pub fn copy_secret(shell: &SharedShell, id: &str, name: &str) {
     // Before the clipboard is written, not after: the history poller runs on
     // its own thread every 100ms and would otherwise be free to record the
     // secret in the window between the two.
-    clipboard_history.lock().unwrap().suppress(&secret);
-    clipboard::set_text(&secret);
+    {
+        let mut history = clipboard_history.lock().unwrap();
+        // It was in there from some earlier copy: take it out of the file too.
+        if history.suppress(&secret) {
+            if let Err(e) = atomic_write_json(Path::new(HISTORY_FILE), &history.items(), None) {
+                log::warn!("could not rewrite the clipboard history: {e}");
+            }
+        }
+    }
+    clipboard::set_secret_text(&secret);
 
     after_use(shell, &vault);
 
@@ -471,6 +515,25 @@ pub fn copy_secret(shell: &SharedShell, id: &str, name: &str) {
     crate::shell::dismiss(&s.frame);
     drop(s);
     schedule_clipboard_clear(&secret, clear_seconds);
+}
+
+/// The secret waiting to be taken off the clipboard, as its fingerprint.
+static ON_CLIPBOARD: Mutex<Option<[u8; 32]>> = Mutex::new(None);
+
+/// Take a vault secret off the clipboard now if it is waiting to be, because
+/// the thread that would have done it is about to end with the app.
+pub fn clear_clipboard_on_exit() {
+    let waiting = ON_CLIPBOARD.lock().unwrap().take();
+    if let Some(secret) = waiting {
+        clear_if_still_there(secret);
+    }
+}
+
+fn clear_if_still_there(secret: [u8; 32]) {
+    if clipboard::get_text().is_some_and(|text| fingerprint(&text) == secret) {
+        clipboard::clear();
+        log::info!("vault secret cleared from the clipboard");
+    }
 }
 
 /// Take the secret back off the clipboard after `seconds`, unless something
@@ -484,15 +547,17 @@ fn schedule_clipboard_clear(secret: &str, seconds: u32) {
     if seconds == 0 {
         return;
     }
-    let fingerprint = launchtype_core::clipboard_history::fingerprint(secret);
+    let secret = fingerprint(secret);
+    *ON_CLIPBOARD.lock().unwrap() = Some(secret);
     std::thread::spawn(move || {
         std::thread::sleep(std::time::Duration::from_secs(u64::from(seconds)));
         wxdragon::call_after(Box::new(move || {
-            let ours = clipboard::get_text()
-                .is_some_and(|text| launchtype_core::clipboard_history::fingerprint(&text) == fingerprint);
-            if ours {
-                clipboard::clear();
-                log::info!("vault secret cleared from the clipboard");
+            clear_if_still_there(secret);
+            // Unless another secret has been copied since, which has a wait
+            // of its own.
+            let mut waiting = ON_CLIPBOARD.lock().unwrap();
+            if *waiting == Some(secret) {
+                *waiting = None;
             }
         }));
     });

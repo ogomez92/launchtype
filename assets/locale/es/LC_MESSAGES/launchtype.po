@@ -2699,8 +2699,32 @@ msgid "Vault key file missing"
 msgstr "Falta el archivo de clave de la caja fuerte"
 
 #: crates/launchtype-app/src/dialogs.rs
-msgid "The vault folder holds {count} encrypted files, but the key file that goes with them is missing, so nothing can open them any more. Set up a new, empty vault anyway?"
-msgstr "La carpeta de la caja fuerte contiene {count} archivos cifrados, pero falta el archivo de clave que los acompaña, así que ya no hay forma de abrirlos. ¿Quieres crear igualmente una caja fuerte nueva y vacía?"
+msgid "The vault folder holds {count} encrypted files, but vault.meta, the key file that goes with them, is not there. If this folder is synced or copied from another computer, choose No and wait for it to finish: a new vault set up now could replace the key of the one you have. If the key file is lost for good, nothing can open those files. Set up a new, empty vault anyway?"
+msgstr "La carpeta de la caja fuerte contiene {count} archivos cifrados, pero no está vault.meta, el archivo de clave que los acompaña. Si esta carpeta se sincroniza o se copia desde otro ordenador, elige No y espera a que termine: una caja fuerte nueva creada ahora podría sustituir la clave de la que ya tienes. Si el archivo de clave se ha perdido del todo, no hay forma de abrir esos archivos. ¿Quieres crear igualmente una caja fuerte nueva y vacía?"
+
+#: crates/launchtype-app/src/dialogs.rs
+msgid "The old password still opens old copies of the vault folder, such as backups or versions kept by a sync service. If somebody may know it, delete those copies and change the passwords stored in the vault."
+msgstr "La contraseña antigua sigue abriendo las copias antiguas de la carpeta vault, como las copias de seguridad o las versiones que guarda un servicio de sincronización. Si alguien puede conocerla, borra esas copias y cambia las contraseñas guardadas en la caja fuerte."
+
+#: crates/launchtype-app/src/dialogs.rs
+msgid "If you already have a vault on another computer, press Cancel and wait until its whole vault folder has been copied here. A new vault set up now could replace the key of the one you have."
+msgstr "Si ya tienes una caja fuerte en otro ordenador, pulsa Cancelar y espera a que se haya copiado aquí toda su carpeta vault. Una caja fuerte nueva creada ahora podría sustituir la clave de la que ya tienes."
+
+#: crates/launchtype-app/src/controller.rs
+msgid "{name} (conflict copy)"
+msgstr "{name} (copia en conflicto)"
+
+#: crates/launchtype-app/src/controller.rs
+msgid "Files in the vault folder that could not be opened: {count}"
+msgstr "Archivos de la carpeta vault que no se han podido abrir: {count}"
+
+#: crates/launchtype-app/src/vault_flows.rs
+msgid "Conflict copies: {count}"
+msgstr "Copias en conflicto: {count}"
+
+#: crates/launchtype-app/src/vault_flows.rs
+msgid "Some files in the vault folder do not open with this vault's key. If the folder is still syncing, wait for it to finish, then lock the vault and unlock it again.\n\nIf they still do not open, they are damaged or belong to another vault. That happens when a new vault was set up before the first one had finished copying: its vault.meta has replaced the original. Put the original vault.meta back from a backup or from the other computer."
+msgstr "Algunos archivos de la carpeta vault no se abren con la clave de esta caja fuerte. Si la carpeta todavía se está sincronizando, espera a que termine, bloquea la caja fuerte y vuelve a desbloquearla.\n\nSi siguen sin abrirse, están dañados o son de otra caja fuerte. Eso pasa cuando se crea una caja fuerte nueva antes de que la primera haya terminado de copiarse: su vault.meta ha sustituido al original. Recupera el vault.meta original de una copia de seguridad o del otro ordenador."
 
 #: crates/launchtype-app/src/dialogs.rs
 msgid "Delete vault entry"

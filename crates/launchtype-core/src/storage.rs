@@ -49,10 +49,50 @@ pub fn atomic_write_json<T: Serialize>(
 /// Windows has no umask: a new file inherits the ACL of the folder it is
 /// created in, so the app folder's own permissions are what govern there.
 pub fn atomic_write(path: &Path, bytes: &[u8]) -> io::Result<()> {
+    swap_in(path, bytes, false)
+}
+
+/// [`atomic_write`] for a file whose loss could not be made good, which is
+/// every file of the vault: the contents are on the disk itself before they
+/// take the old file's place.
+///
+/// Without that, the rename can reach the disk before the bytes do, and a
+/// power cut in between leaves an empty file where the good one was. For
+/// `vault.meta`, the only copy of the vault's key, that is every entry gone.
+pub fn atomic_write_synced(path: &Path, bytes: &[u8]) -> io::Result<()> {
+    swap_in(path, bytes, true)
+}
+
+/// Write `path` only if there is nothing there yet, failing with
+/// [`io::ErrorKind::AlreadyExists`] otherwise. The check and the creation are
+/// one step, so a file put there by another program a moment ago is safe.
+pub fn write_new_synced(path: &Path, bytes: &[u8]) -> io::Result<()> {
+    let mut options = std::fs::OpenOptions::new();
+    options.write(true).create_new(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.mode(0o600);
+    }
+    let mut file = options.open(path)?;
+    let written = file.write_all(bytes).and_then(|()| file.sync_all());
+    drop(file);
+    if written.is_err() {
+        let _ = std::fs::remove_file(path);
+    }
+    written
+}
+
+fn swap_in(path: &Path, bytes: &[u8], sync: bool) -> io::Result<()> {
     let mut tmp = path.as_os_str().to_owned();
     tmp.push(".tmp");
     let tmp = Path::new(&tmp);
-    create_private_file(tmp)?.write_all(bytes)?;
+    let mut file = create_private_file(tmp)?;
+    file.write_all(bytes)?;
+    if sync {
+        file.sync_all()?;
+    }
+    drop(file);
     // An existing destination created before this (or by another program) keeps
     // its own mode through the rename, so tighten it explicitly too.
     #[cfg(unix)]
@@ -248,5 +288,19 @@ mod tests {
         let text = std::fs::read_to_string(&path).unwrap();
         assert_eq!(text, "{\n  \"k\": \"v\"\n}");
         assert!(!path.with_extension("json.tmp").exists());
+
+        atomic_write_synced(&path, b"synced").unwrap();
+        assert_eq!(std::fs::read(&path).unwrap(), b"synced");
+        assert!(!path.with_extension("json.tmp").exists());
+    }
+
+    #[test]
+    fn write_new_never_replaces_a_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("vault.meta");
+        write_new_synced(&path, b"first").unwrap();
+        let again = write_new_synced(&path, b"second").unwrap_err();
+        assert_eq!(again.kind(), io::ErrorKind::AlreadyExists);
+        assert_eq!(std::fs::read(&path).unwrap(), b"first");
     }
 }

@@ -38,4 +38,3 @@ pub mod uninstall;
 pub mod units;
 pub mod vault;
 pub mod vault_blob;
-pub mod vault_dates;

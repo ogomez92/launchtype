@@ -319,6 +319,10 @@ rows. Work on COPIES: a verified conversion deletes the original by design.
 - [ ] The secret is NOT in clipboard history: `?` does not list it, and
       `clipboard_history.json` does not contain it — check the file on disk,
       including after copying something else afterwards
+- [ ] The secret is not in Windows' clipboard history (Win+V) either, with that
+      turned on; ordinary text copied afterwards is, in both
+- [ ] Copying a secret and exiting Launchtype straight away empties the
+      clipboard; exiting with something else copied since leaves that alone
 - [ ] With the clipboard-clear setting at 30s, the clipboard is empty ~30s after
       the copy; copying something else in the meantime is left alone
 - [ ] Shortcuts work like the other modes: an exact shortcut match plays "match"
@@ -329,9 +333,9 @@ rows. Work on COPIES: a verified conversion deletes the original by design.
 - [ ] `vault/` holds only `vault.meta` plus one `<uuid>.enc` per entry (and a
       `<uuid>.blob` beside each file or folder entry), and neither the entry
       names nor the secrets are readable in any of them
-- [ ] Every file in `vault/`, and the folder itself, shows a modified, created
-      and accessed date between 1980 and 2005, still true after unlocking,
-      copying a secret, adding an entry and saving a file back out
+- [ ] Unlocking, copying a secret and saving a file back out change no modified
+      date in `vault/`; editing an entry gives its `.enc` file, and no other,
+      the current date
 - [ ] Add's "This entry holds" lists "A file" and "A folder" (but Edit on a
       password does not); choosing either disables the secret field, and OK
       with only a name typed goes on to the file picker
@@ -364,8 +368,18 @@ rows. Work on COPIES: a verified conversion deletes the original by design.
 - [ ] With the timeout at 0, the vault asks for the password on every single
       copy
 - [ ] Restarting the app leaves the vault locked (nothing is remembered)
-- [ ] Deleting `vault/vault.meta` by hand and pressing `*` warns that N
-      encrypted files can no longer be opened before offering a fresh vault
+- [ ] Moving `vault/vault.meta` out of the folder and pressing `*` warns that N
+      encrypted files are there without their key file, which may still be
+      syncing, before offering a fresh vault; No changes nothing
+- [ ] With the "Set up the vault" dialog open, putting `vault.meta` back and
+      pressing OK reports that there is already a vault, leaves the file as it
+      was, and the row changes to "Unlock the vault"
+- [ ] Copying an entry's `.enc` file to `<uuid> (1).enc` and editing the entry:
+      after relocking, unlocking says "Conflict copies: 1" and the old version
+      is listed as "name (conflict copy)"; deleting either one leaves the other
+      as the plain entry
+- [ ] A junk `.enc` file in `vault/` is counted on unlock, and its row at the
+      end of the list explains what to do
 - [ ] Copying the whole `vault/` folder to another machine's Launchtype opens
       with the same password
 - [ ] Unlocking takes about half a second (Argon2id) and does not feel hung

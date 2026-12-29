@@ -40,10 +40,14 @@ impl ClipboardHistory {
     /// on its own thread and would otherwise write the password into
     /// `clipboard_history.json`, which is the one place a vault secret must
     /// never end up.
-    pub fn suppress(&mut self, value: &str) {
+    ///
+    /// Returns `true` when it was in the history already and has been taken
+    /// out, in which case the caller persists it: until then the file still
+    /// holds the secret.
+    pub fn suppress(&mut self, value: &str) -> bool {
         let digest = fingerprint(value);
         if self.suppressed.contains(&digest) {
-            return;
+            return false;
         }
         if self.suppressed.len() == MAX_SUPPRESSED {
             self.suppressed.remove(0);
@@ -51,7 +55,9 @@ impl ClipboardHistory {
         self.suppressed.push(digest);
         // It may already be in the history from an earlier run or an earlier
         // copy of the same secret by other means.
+        let before = self.items.len();
         self.items.retain(|item| fingerprint(item) != digest);
+        self.items.len() != before
     }
 
     fn is_suppressed(&self, value: &str) -> bool {
@@ -96,6 +102,11 @@ impl ClipboardHistory {
         self.items.clear();
     }
 }
+
+/// Where the history is kept, relative to the app folder: a plain JSON array
+/// of strings. Written only while the history's lock is held, so an older
+/// snapshot never lands on top of a newer one.
+pub const HISTORY_FILE: &str = "clipboard_history.json";
 
 /// SHA-256 of a clipboard value: a way to recognise a secret later without
 /// keeping a copy of it around. Used by the suppression list above, and by the
@@ -185,8 +196,9 @@ mod tests {
         let mut h = ClipboardHistory::default();
         h.observe("hunter2");
         h.observe("ordinary text");
-        h.suppress("hunter2");
+        assert!(h.suppress("hunter2"), "removed: the file has to be rewritten");
         assert_eq!(h.items(), ["ordinary text"]);
+        assert!(!h.suppress("hunter3"), "never there: nothing to rewrite");
     }
 
     #[test]

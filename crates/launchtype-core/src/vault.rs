@@ -20,12 +20,28 @@
 //! gives away most of what a password list is worth. The uuid is authenticated
 //! as associated data, so entry files cannot be swapped around either.
 //!
-//! Nor when an entry was added, changed or last used: the vault's files carry
-//! random dates from long before it existed; see [`crate::vault_dates`].
+//! And, from the file dates, when each entry was last changed. Those are left
+//! as the system sets them, because they are what sync tools go by to carry a
+//! vault between computers: a made-up date reads as a change nobody made, or
+//! hides one somebody did.
 //!
 //! Plaintext never reaches the disk: reads decrypt into [`Zeroizing`] buffers
 //! that wipe themselves on drop, and the session holds entry *names* — never
 //! secrets, which are decrypted one at a time, on demand.
+//!
+//! # Syncing the folder between computers
+//!
+//! `vault.meta` is the one file that must never be replaced by a stranger: a
+//! second vault set up before the first one's files have arrived has a key of
+//! its own, and a sync tool that lets the newest file win would then put that
+//! key in place of the real one. So setting up never writes over a
+//! `vault.meta`, not even one that appeared a moment ago, and files that do
+//! not open are counted ([`VaultSession::unreadable`]) rather than passed over
+//! in silence.
+//!
+//! When the same entry was changed on two computers, sync tools keep both
+//! versions, the second under the entry's file name with something added. Those
+//! are listed as well, marked as conflict copies; see [`original_id`].
 //!
 //! # Files and folders
 //!
@@ -49,9 +65,8 @@ use chrono::{DateTime, Local};
 use serde::{Deserialize, Serialize};
 use zeroize::Zeroizing;
 
-use crate::storage::{atomic_write, atomic_write_json};
+use crate::storage::{atomic_write_synced, to_python_json, write_new_synced};
 use crate::vault_blob::{self, BlobReader, BlobWriter, MAX_BLOB_BYTES};
-use crate::vault_dates::{stamp_read, stamp_written};
 
 /// The vault folder, relative to the app folder (portable, like `snippets/`).
 pub const VAULT_DIR: &str = "vault";
@@ -182,12 +197,28 @@ impl EntryKind {
 /// secret has no business being anywhere near it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct EntryInfo {
-    /// The uuid that names the entry's file.
+    /// The uuid that names the entry's file, or a conflict copy's whole file
+    /// name.
     pub id: String,
     pub name: String,
     /// Optional lowercase shortcut; an exact match jumps straight to the entry.
     pub shortcut: String,
     pub kind: EntryKind,
+    /// A second version of an entry, set aside by a sync tool because it was
+    /// changed on two computers.
+    pub conflict: bool,
+}
+
+impl EntryInfo {
+    fn new(id: &str, data: &EntryData) -> Self {
+        EntryInfo {
+            id: id.to_string(),
+            name: data.name.clone(),
+            shortcut: data.shortcut.clone(),
+            kind: data.kind,
+            conflict: original_id(id) != id,
+        }
+    }
 }
 
 /// The sealed payload of an entry file.
@@ -292,6 +323,8 @@ pub struct VaultSession {
     lock_after_minutes: u32,
     key: Option<Zeroizing<[u8; KEY_LEN]>>,
     entries: Vec<EntryInfo>,
+    /// Entry files found on unlock that this vault's key does not open.
+    unreadable: usize,
     last_used: Option<DateTime<Local>>,
 }
 
@@ -309,6 +342,7 @@ impl VaultSession {
             lock_after_minutes,
             key: None,
             entries: Vec::new(),
+            unreadable: 0,
             last_used: None,
         }
     }
@@ -318,11 +352,16 @@ impl VaultSession {
     }
 
     fn entry_path(&self, id: &str) -> PathBuf {
+        if original_id(id) != id {
+            return self.dir.join(id);
+        }
         self.dir.join(format!("{id}.{ENTRY_EXT}"))
     }
 
+    /// A conflict copy has no blob of its own: a blob is never rewritten, so
+    /// every version of an entry is about the same one.
     fn blob_path(&self, id: &str) -> PathBuf {
-        self.dir.join(format!("{id}.{BLOB_EXT}"))
+        self.dir.join(format!("{}.{BLOB_EXT}", original_id(id)))
     }
 
     /// True when there is no vault yet, so the next visit asks for a master
@@ -333,10 +372,19 @@ impl VaultSession {
 
     /// Encrypted entries sitting in the folder without the `vault.meta` that
     /// holds the key to them. Normally zero; anything else means the key file
-    /// was lost or the folder was half-copied, and creating a fresh vault
-    /// would strand them — so the app says so before it does.
+    /// was lost or the folder is only half copied or synced, and creating a
+    /// fresh vault would strand them — so the app says so before it does.
     pub fn orphan_count(&self) -> usize {
-        entry_ids(&self.dir).len()
+        file_names(&self.dir)
+            .iter()
+            .filter(|name| entry_id(name).is_some() || name.ends_with(&format!(".{BLOB_EXT}")))
+            .count()
+    }
+
+    /// How many entry files did not open on the last unlock: damaged, only
+    /// partly synced, or sealed under another vault's key.
+    pub fn unreadable(&self) -> usize {
+        self.unreadable
     }
 
     pub fn is_unlocked(&self) -> bool {
@@ -361,6 +409,7 @@ impl VaultSession {
     pub fn lock(&mut self) {
         self.key = None;
         self.entries.clear();
+        self.unreadable = 0;
         self.last_used = None;
     }
 
@@ -388,7 +437,9 @@ impl VaultSession {
         true
     }
 
-    /// Create the vault and unlock it. Fails if one is already there.
+    /// Create the vault and unlock it. Fails if one is already there, even if
+    /// it only turned up while the password was being stretched: see the
+    /// module notes on syncing.
     pub fn create(&mut self, password: &str, now: DateTime<Local>) -> Result<()> {
         if !self.is_new() {
             return Err(VaultError::AlreadyExists);
@@ -396,11 +447,10 @@ impl VaultSession {
         if password.chars().count() < MIN_PASSWORD_LEN {
             return Err(VaultError::PasswordTooShort);
         }
-        crate::storage::create_private_dir(&self.dir)?;
         let vault_key = Zeroizing::new(<[u8; KEY_LEN]>::generate());
-        self.write_meta(password, &vault_key)?;
+        self.write_first_meta(&self.wrap_key(password, &vault_key)?)?;
         self.key = Some(vault_key);
-        self.entries = self.read_entries();
+        self.load_entries();
         self.last_used = Some(now);
         Ok(())
     }
@@ -409,25 +459,23 @@ impl VaultSession {
     pub fn unlock(&mut self, password: &str, now: DateTime<Local>) -> Result<()> {
         let vault_key = self.unwrap_key(password)?;
         self.key = Some(vault_key);
-        self.entries = self.read_entries();
+        self.load_entries();
         self.last_used = Some(now);
-        // The entries were dated as they were read. Blobs are not read here,
-        // but one written before dates were scrambled still needs it.
-        for id in ids_with_ext(&self.dir, BLOB_EXT) {
-            stamp_read(&self.blob_path(&id));
-        }
-        stamp_read(&self.dir);
         Ok(())
     }
 
     /// Re-wrap the vault key under a new master password. The entries are not
     /// touched — they were never encrypted with the password to begin with.
+    ///
+    /// The vault key stays the same, so a copy of the old `vault.meta` still
+    /// opens this vault with the old password.
     pub fn change_password(&mut self, current: &str, new: &str) -> Result<()> {
         if new.chars().count() < MIN_PASSWORD_LEN {
             return Err(VaultError::PasswordTooShort);
         }
         let vault_key = self.unwrap_key(current)?;
-        self.write_meta(new, &vault_key)
+        atomic_write_synced(&self.meta_path(), &self.wrap_key(new, &vault_key)?)?;
+        Ok(())
     }
 
     /// Decrypt one entry's secret. Reads the file each time rather than
@@ -441,13 +489,7 @@ impl VaultSession {
     /// The stored name and shortcut plus the secret, for the edit dialog.
     pub fn entry(&self, id: &str) -> Result<(EntryInfo, Zeroizing<String>)> {
         let data = self.read_entry(id)?;
-        let info = EntryInfo {
-            id: id.to_string(),
-            name: data.name.clone(),
-            shortcut: data.shortcut.clone(),
-            kind: data.kind,
-        };
-        Ok((info, Zeroizing::new(data.secret.clone())))
+        Ok((EntryInfo::new(id, &data), Zeroizing::new(data.secret.clone())))
     }
 
     /// Add (`id` = `None`) or overwrite an entry, and return its id. Every
@@ -499,18 +541,15 @@ impl VaultSession {
     fn write_entry(&mut self, id: &str, data: EntryData) -> Result<()> {
         let key = self.key.as_ref().ok_or(VaultError::Locked)?;
         let plaintext = Zeroizing::new(serde_json::to_vec(&data).map_err(|_| VaultError::Damaged)?);
-        let sealed = seal(key, &plaintext, id.as_bytes())?;
+        let sealed = seal(key, &plaintext, original_id(id).as_bytes())?;
 
         crate::storage::create_private_dir(&self.dir)?;
         let mut file = Vec::with_capacity(HEADER_LEN + sealed.len());
         file.extend_from_slice(&MAGIC);
         file.extend_from_slice(&sealed);
-        atomic_write(&self.entry_path(id), &file)?;
-        stamp_written(&self.entry_path(id));
-        stamp_written(&self.dir);
+        atomic_write_synced(&self.entry_path(id), &file)?;
 
-        let info =
-            EntryInfo { id: id.to_string(), name: data.name, shortcut: data.shortcut, kind: data.kind };
+        let info = EntryInfo::new(id, &data);
         match self.entries.iter_mut().find(|e| e.id == id) {
             Some(existing) => *existing = info,
             None => self.entries.push(info),
@@ -522,6 +561,10 @@ impl VaultSession {
     /// Delete an entry's file, and its blob if it has one. Unrecoverable,
     /// which is why the UI asks first.
     ///
+    /// With a conflict copy around, only the version asked for goes, and the
+    /// blob they share stays. Once one copy is all that is left, it becomes
+    /// the entry: deleting the version you do not want settles the conflict.
+    ///
     /// The entry goes first: interrupted in between, what is left is a blob
     /// no key will ever open again, rather than an entry whose contents are
     /// gone.
@@ -531,13 +574,37 @@ impl VaultSession {
         }
         std::fs::remove_file(self.entry_path(id))?;
         self.entries.retain(|e| e.id != id);
-        match std::fs::remove_file(self.blob_path(id)) {
-            Err(e) if e.kind() != io::ErrorKind::NotFound => {
-                log::warn!("the blob of deleted vault entry {id} could not be removed: {e}");
+
+        let original = original_id(id);
+        let left: Vec<String> =
+            entry_ids(&self.dir).into_iter().filter(|other| original_id(other) == original).collect();
+        match left.as_slice() {
+            [] => match std::fs::remove_file(self.blob_path(id)) {
+                Err(e) if e.kind() != io::ErrorKind::NotFound => {
+                    log::warn!("the blob of deleted vault entry {id} could not be removed: {e}");
+                }
+                _ => {}
+            },
+            [copy] if copy != original => {
+                // The deletion itself went through, so this is not its failure:
+                // the copy is still there, and still listed as one.
+                if let Err(e) = self.promote(copy, original) {
+                    log::warn!("vault conflict copy {copy} could not take the entry's place: {e}");
+                }
             }
             _ => {}
         }
-        stamp_written(&self.dir);
+        Ok(())
+    }
+
+    /// Make the conflict copy `copy` the entry `original`. Written anew rather
+    /// than renamed, so it carries today's date: the version it replaces may
+    /// well be newer than the copy, and would win on the next sync.
+    fn promote(&mut self, copy: &str, original: &str) -> Result<()> {
+        let data = self.read_entry(copy)?;
+        self.write_entry(original, data)?;
+        std::fs::remove_file(self.entry_path(copy))?;
+        self.entries.retain(|e| e.id != copy);
         Ok(())
     }
 
@@ -604,11 +671,9 @@ impl VaultSession {
             Ok(size) => size,
             Err(e) => {
                 let _ = std::fs::remove_file(&tmp);
-                stamp_written(&self.dir);
                 return Err(blob_error(e));
             }
         };
-        stamp_written(&path);
 
         let data = EntryData {
             name: name.trim().to_string(),
@@ -619,7 +684,6 @@ impl VaultSession {
         };
         if let Err(e) = self.write_entry(&id, data) {
             let _ = std::fs::remove_file(&path);
-            stamp_written(&self.dir);
             return Err(e);
         }
         Ok(id)
@@ -646,14 +710,13 @@ impl VaultSession {
         let (_, key) = self.stored_file(id, EntryKind::File)?;
         let tmp = temp_sibling(dest);
         let result = (|| {
-            let mut blob = BlobReader::new(self.open_blob(id)?, &key, id.as_bytes())?;
+            let mut blob = BlobReader::new(self.open_blob(id)?, &key, original_id(id).as_bytes())?;
             let mut out = std::fs::File::create(&tmp)?;
             io::copy(&mut blob, &mut out)?;
             out.sync_all()?;
             drop(out);
             std::fs::rename(&tmp, dest)
         })();
-        stamp_read(&self.blob_path(id));
         if let Err(e) = result {
             let _ = std::fs::remove_file(&tmp);
             return Err(blob_error(e));
@@ -670,10 +733,9 @@ impl VaultSession {
     /// only renamed into place once all of it is out.
     pub fn export_folder(&self, id: &str, parent: &Path) -> Result<PathBuf> {
         let (stored, key) = self.stored_file(id, EntryKind::Folder)?;
-        let blob = BlobReader::new(self.open_blob(id)?, &key, id.as_bytes()).map_err(blob_error)?;
-        let zip = vault_blob::read_all(blob, stored.size);
-        stamp_read(&self.blob_path(id));
-        let zip = zip.map_err(blob_error)?;
+        let blob = BlobReader::new(self.open_blob(id)?, &key, original_id(id).as_bytes())
+            .map_err(blob_error)?;
+        let zip = vault_blob::read_all(blob, stored.size).map_err(blob_error)?;
 
         let target = free_name(parent, &display_name(Path::new(&stored.name)));
         let tmp = temp_sibling(&target);
@@ -711,8 +773,6 @@ impl VaultSession {
     /// Derive the master key from `password` and unwrap the vault key with it.
     fn unwrap_key(&self, password: &str) -> Result<Zeroizing<[u8; KEY_LEN]>> {
         let text = std::fs::read_to_string(self.meta_path())?;
-        // Before the password is checked: a wrong guess is no less worth hiding.
-        stamp_read(&self.meta_path());
         let meta: Meta = serde_json::from_str(&text).map_err(|_| VaultError::Damaged)?;
         let salt = BASE64.decode(&meta.salt).map_err(|_| VaultError::Damaged)?;
         let wrapped = BASE64.decode(&meta.wrapped_key).map_err(|_| VaultError::Damaged)?;
@@ -723,9 +783,18 @@ impl VaultSession {
         Ok(Zeroizing::new(key))
     }
 
+    /// Write the `vault.meta` of a new vault, and only of a new one.
+    fn write_first_meta(&self, meta: &[u8]) -> Result<()> {
+        crate::storage::create_private_dir(&self.dir)?;
+        write_new_synced(&self.meta_path(), meta).map_err(|e| match e.kind() {
+            io::ErrorKind::AlreadyExists => VaultError::AlreadyExists,
+            _ => VaultError::Io(e),
+        })
+    }
+
     /// Wrap `vault_key` under a master key freshly derived from `password`
-    /// (new salt every time) and write `vault.meta`.
-    fn write_meta(&self, password: &str, vault_key: &[u8; KEY_LEN]) -> Result<()> {
+    /// (new salt every time), as the contents of `vault.meta`.
+    fn wrap_key(&self, password: &str, vault_key: &[u8; KEY_LEN]) -> Result<Vec<u8>> {
         let salt: [u8; SALT_LEN] = Generate::generate();
         let master = derive_master_key(password, &salt, self.kdf)?;
         let wrapped = seal(&master, vault_key, META_AAD)?;
@@ -738,20 +807,14 @@ impl VaultSession {
             salt: BASE64.encode(salt),
             wrapped_key: BASE64.encode(&wrapped),
         };
-        crate::storage::create_private_dir(&self.dir)?;
-        atomic_write_json(&self.meta_path(), &meta, Some(2))?;
-        stamp_written(&self.meta_path());
-        stamp_written(&self.dir);
-        Ok(())
+        let json = to_python_json(&meta, Some(2)).map_err(io::Error::other)?;
+        Ok(json.into_bytes())
     }
 
     fn read_entry(&self, id: &str) -> Result<EntryData> {
         let key = self.key.as_ref().ok_or(VaultError::Locked)?;
         let raw = match std::fs::read(self.entry_path(id)) {
-            Ok(raw) => {
-                stamp_read(&self.entry_path(id));
-                raw
-            }
+            Ok(raw) => raw,
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
                 return Err(VaultError::NoSuchEntry)
             }
@@ -762,31 +825,29 @@ impl VaultSession {
         }
         // The uuid is authenticated, so an entry file renamed onto another
         // entry's name fails here rather than impersonating it.
-        let plain = open(key, &raw[MAGIC.len()..], id.as_bytes(), VaultError::Damaged)?;
+        let plain =
+            open(key, &raw[MAGIC.len()..], original_id(id).as_bytes(), VaultError::Damaged)?;
         serde_json::from_slice(&plain).map_err(|_| VaultError::Damaged)
     }
 
     /// Decrypt every entry in the folder for its name and shortcut. A file
-    /// that will not open is skipped rather than failing the unlock: one
+    /// that will not open is counted rather than failing the unlock: one
     /// damaged entry must not take the rest of the vault down with it.
-    fn read_entries(&self) -> Vec<EntryInfo> {
-        let mut entries: Vec<EntryInfo> = entry_ids(&self.dir)
-            .into_iter()
-            .filter_map(|id| match self.read_entry(&id) {
-                Ok(data) => Some(EntryInfo {
-                    id,
-                    name: data.name,
-                    shortcut: data.shortcut,
-                    kind: data.kind,
-                }),
+    fn load_entries(&mut self) {
+        let mut entries = Vec::new();
+        let mut unreadable = 0;
+        for id in entry_ids(&self.dir) {
+            match self.read_entry(&id) {
+                Ok(data) => entries.push(EntryInfo::new(&id, &data)),
                 Err(e) => {
                     log::warn!("vault entry {id} could not be read: {e}");
-                    None
+                    unreadable += 1;
                 }
-            })
-            .collect();
+            }
+        }
         sort_entries(&mut entries);
-        entries
+        self.entries = entries;
+        self.unreadable = unreadable;
     }
 }
 
@@ -829,20 +890,51 @@ fn free_name(parent: &Path, name: &str) -> PathBuf {
         .expect("some numbered name is free")
 }
 
-/// The uuids of every `*.enc` file in the vault folder.
-fn entry_ids(dir: &Path) -> Vec<String> {
-    ids_with_ext(dir, ENTRY_EXT)
-}
-
-/// The uuids of every `*.<ext>` file in the vault folder.
-fn ids_with_ext(dir: &Path, ext: &str) -> Vec<String> {
+/// The names of the files in the vault folder.
+fn file_names(dir: &Path) -> Vec<String> {
     let Ok(read_dir) = std::fs::read_dir(dir) else { return Vec::new() };
     read_dir
         .flatten()
-        .map(|entry| entry.path())
-        .filter(|path| path.is_file() && path.extension().is_some_and(|e| e == ext))
-        .filter_map(|path| path.file_stem().map(|stem| stem.to_string_lossy().into_owned()))
+        .filter(|entry| entry.path().is_file())
+        .map(|entry| entry.file_name().to_string_lossy().into_owned())
         .collect()
+}
+
+/// The id of every entry file in the vault folder, conflict copies included.
+fn entry_ids(dir: &Path) -> Vec<String> {
+    file_names(dir).iter().filter_map(|name| entry_id(name)).collect()
+}
+
+/// The entry id a file name stands for, or `None` if it is not an entry file.
+///
+/// `<uuid>.enc` is the entry `<uuid>`. A conflict copy goes by its whole file
+/// name instead, so that it can be told from the entry it is a copy of. Most
+/// sync tools add to the name before the extension: `<uuid> (1).enc`,
+/// `<uuid>-LAPTOP.enc`, `<uuid>.sync-conflict-20260101-120000-ABCDEFG.enc`.
+/// rclone adds to the end: `<uuid>.enc.conflict1`. Anything else after `.enc`
+/// is a file still being written.
+fn entry_id(file_name: &str) -> Option<String> {
+    let extension = format!(".{ENTRY_EXT}");
+    let Some(uuid) = leading_uuid(file_name) else {
+        return file_name.strip_suffix(&extension).map(str::to_string);
+    };
+    let rest = &file_name[uuid.len()..];
+    if rest == extension {
+        return Some(uuid.to_string());
+    }
+    let is_copy =
+        rest.ends_with(&extension) || rest.starts_with(&format!("{extension}.conflict"));
+    is_copy.then(|| file_name.to_string())
+}
+
+/// The entry a conflict copy is a copy of; any other id is its own. This is
+/// the uuid an entry was sealed with, whatever its file has been renamed to.
+fn original_id(id: &str) -> &str {
+    leading_uuid(id).unwrap_or(id)
+}
+
+fn leading_uuid(text: &str) -> Option<&str> {
+    text.get(..36).filter(|start| uuid::Uuid::try_parse(start).is_ok())
 }
 
 /// By name, case-insensitively, with the id breaking ties so the list order is
@@ -1079,6 +1171,136 @@ mod tests {
         assert_eq!(session.orphan_count(), 1);
     }
 
+    /// The key file of the real vault can arrive while a new one is being set
+    /// up on a computer that is still syncing. It has to survive that.
+    #[test]
+    fn setting_up_never_replaces_a_key_file_that_arrived_meanwhile() {
+        let dir = tempfile::tempdir().unwrap();
+        let session = vault(dir.path());
+        let meta = session.meta_path();
+        let real = std::fs::read(&meta).unwrap();
+
+        let late = session.wrap_key("another password", &[7; KEY_LEN]).unwrap();
+        assert!(matches!(session.write_first_meta(&late), Err(VaultError::AlreadyExists)));
+        assert_eq!(std::fs::read(&meta).unwrap(), real);
+    }
+
+    #[test]
+    fn entries_of_another_vault_are_counted_instead_of_passed_over() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut session = vault(dir.path());
+        session.save(None, "github", "gh", "hunter2", EntryKind::Password).unwrap();
+        session.lock();
+        std::fs::remove_file(session.meta_path()).unwrap();
+
+        session.create(PASSWORD, now()).unwrap();
+        assert!(session.entries().is_empty());
+        assert_eq!(session.unreadable(), 1);
+        session.lock();
+        assert_eq!(session.unreadable(), 0);
+        session.unlock(PASSWORD, now()).unwrap();
+        assert_eq!(session.unreadable(), 1);
+    }
+
+    /// Put a version of the entry `id` back under the name a sync tool gives a
+    /// conflict copy, with the entry itself changed to hold `newer`.
+    fn make_conflict(session: &mut VaultSession, id: &str, copy: &str, newer: &str) {
+        let older = std::fs::read(session.entry_path(id)).unwrap();
+        session.save(Some(id), "github", "gh", newer, EntryKind::Password).unwrap();
+        std::fs::write(session.dir.join(copy), older).unwrap();
+        session.lock();
+        session.unlock(PASSWORD, now()).unwrap();
+    }
+
+    #[test]
+    fn a_conflict_copy_is_listed_whatever_the_sync_tool_calls_it() {
+        for suffix in [
+            ".sync-conflict-20260101-120000-ABCDEFG.enc",
+            " (1).enc",
+            " (Laptop's conflicted copy 2026-01-01).enc",
+            "-LAPTOP.enc",
+            ".enc.conflict1",
+        ] {
+            let dir = tempfile::tempdir().unwrap();
+            let mut session = vault(dir.path());
+            let id = session.save(None, "github", "gh", "older", EntryKind::Password).unwrap();
+            let copy = format!("{id}{suffix}");
+            make_conflict(&mut session, &id, &copy, "newer");
+
+            assert_eq!(session.unreadable(), 0, "{suffix}");
+            let listed: Vec<_> =
+                session.entries().iter().map(|e| (e.id.as_str(), e.conflict)).collect();
+            assert_eq!(listed, [(id.as_str(), false), (copy.as_str(), true)], "{suffix}");
+            assert_eq!(&*session.secret(&id).unwrap(), "newer");
+            assert_eq!(&*session.secret(&copy).unwrap(), "older");
+        }
+    }
+
+    #[test]
+    fn files_still_being_written_are_not_entries() {
+        let id = uuid::Uuid::new_v4().to_string();
+        for name in [
+            format!("{id}.enc.tmp"),
+            format!("{id}.enc.a1b2c3d4.partial"),
+            format!("{id}.blob"),
+            format!(".syncthing.{id}.enc.tmp"),
+            META_NAME.to_string(),
+        ] {
+            assert_eq!(entry_id(&name), None, "{name}");
+        }
+    }
+
+    #[test]
+    fn deleting_the_version_you_do_not_want_settles_a_conflict() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut session = vault(dir.path());
+        let id = session.save(None, "github", "gh", "older", EntryKind::Password).unwrap();
+        let copy = format!("{id} (1).enc");
+
+        make_conflict(&mut session, &id, &copy, "newer");
+        session.delete(&copy).unwrap();
+        assert_eq!(session.entries().len(), 1);
+        assert_eq!(&*session.secret(&id).unwrap(), "newer");
+
+        // The other way round, the copy takes the entry's place, and is dated
+        // now so that the version just deleted does not come back.
+        make_conflict(&mut session, &id, &copy, "newest");
+        let old = std::time::UNIX_EPOCH + std::time::Duration::from_secs(1_000_000_000);
+        let file = std::fs::OpenOptions::new().write(true).open(session.entry_path(&copy)).unwrap();
+        file.set_modified(old).unwrap();
+        drop(file);
+        session.delete(&id).unwrap();
+        assert_eq!(session.entries().len(), 1);
+        assert_eq!((session.entries()[0].id.as_str(), session.entries()[0].conflict), (&*id, false));
+        assert_eq!(&*session.secret(&id).unwrap(), "newer");
+        assert!(!session.dir.join(&copy).exists());
+        assert!(modified_dates(dir.path())[&format!("{id}.enc")] > old);
+    }
+
+    #[test]
+    fn both_versions_of_a_file_entry_share_the_blob_until_the_last_one_goes() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut session = vault(dir.path());
+        let id = session.add_file("a", "", &document(dir.path(), "a.txt", b"aaa")).unwrap();
+        let copy = format!("{id}-LAPTOP.enc");
+        std::fs::copy(session.entry_path(&id), session.dir.join(&copy)).unwrap();
+        session.rename(&id, "renamed", "").unwrap();
+        session.lock();
+        session.unlock(PASSWORD, now()).unwrap();
+
+        let out = dir.path().join("out.txt");
+        session.export_file(&copy, &out).unwrap();
+        assert_eq!(std::fs::read(&out).unwrap(), b"aaa");
+
+        session.delete(&id).unwrap();
+        assert!(blob_of(dir.path(), &id).exists());
+        session.export_file(&id, &out).unwrap();
+        assert_eq!(session.entries()[0].name, "a");
+
+        session.delete(&id).unwrap();
+        assert!(!blob_of(dir.path(), &id).exists());
+    }
+
     /// Every other test here runs at [`Kdf::WEAK`], so this is the only one
     /// that proves the cost the app actually ships with is accepted and comes
     /// back in a reasonable time. Ignored by default because a debug build
@@ -1115,6 +1337,7 @@ mod tests {
         session.unlock(PASSWORD, now()).unwrap();
         assert_eq!(session.entries().len(), 1);
         assert_eq!(session.entries()[0].name, "bank");
+        assert_eq!(session.unreadable(), 1);
     }
 
     /// Every entry already in a user's vault was written before `kind`
@@ -1171,38 +1394,59 @@ mod tests {
         assert!(source.exists(), "the original is left alone");
     }
 
+    /// The modified date of every file in the vault, by file name.
+    fn modified_dates(dir: &Path) -> std::collections::BTreeMap<String, std::time::SystemTime> {
+        std::fs::read_dir(dir.join(VAULT_DIR))
+            .unwrap()
+            .map(|entry| {
+                let entry = entry.unwrap();
+                let name = entry.file_name().to_string_lossy().into_owned();
+                (name, entry.metadata().unwrap().modified().unwrap())
+            })
+            .collect()
+    }
+
+    /// Sync tools go by these dates. Using the vault must not make a file look
+    /// changed, and changing an entry must make that one file look newer,
+    /// including one still carrying the 1980-2005 date an earlier version of
+    /// the vault gave it.
     #[test]
-    fn no_file_in_the_vault_dates_from_after_2005_and_all_still_open() {
+    fn only_a_changed_entry_gets_a_new_modified_date() {
         let dir = tempfile::tempdir().unwrap();
         let mut session = vault(dir.path());
-        let password = session.save(None, "github", "gh", "hunter2", EntryKind::Password).unwrap();
+        let edited = session.save(None, "github", "gh", "hunter2", EntryKind::Password).unwrap();
+        session.save(None, "bank", "", "1234", EntryKind::Password).unwrap();
         let source = document(dir.path(), "manual.pdf", b"contents");
         let file = session.add_file("printer manual", "pm", &source).unwrap();
+
+        // One old date per file, no two the same, starting in 2001.
+        for (i, name) in modified_dates(dir.path()).keys().enumerate() {
+            let date = std::time::UNIX_EPOCH
+                + std::time::Duration::from_secs(1_000_000_000 + i as u64 * 86_400);
+            std::fs::OpenOptions::new()
+                .write(true)
+                .open(dir.path().join(VAULT_DIR).join(name))
+                .unwrap()
+                .set_modified(date)
+                .unwrap();
+        }
+        let before = modified_dates(dir.path());
+        assert_eq!(before.len(), 5, "vault.meta, three entries and a blob");
+
         session.lock();
+        assert!(session.unlock("not it at all", now()).is_err());
         session.unlock(PASSWORD, now()).unwrap();
-        session.secret(&password).unwrap();
+        session.secret(&edited).unwrap();
         session.export_file(&file, &dir.path().join("out.pdf")).unwrap();
+        assert_eq!(modified_dates(dir.path()), before, "using the vault changes no dates");
 
-        let vault_dir = dir.path().join(VAULT_DIR);
-        let after_2005 = std::time::UNIX_EPOCH + std::time::Duration::from_secs(1_136_073_600);
-        // The folder first: listing it below is a read of it in its own right.
-        let mut dated = vec![(vault_dir.clone(), std::fs::metadata(&vault_dir).unwrap())];
-        for entry in std::fs::read_dir(&vault_dir).unwrap() {
-            let path = entry.unwrap().path();
-            dated.push((path.clone(), std::fs::metadata(&path).unwrap()));
-        }
-        for (path, meta) in dated {
-            assert!(meta.modified().unwrap() < after_2005, "{}", path.display());
-            assert!(meta.accessed().unwrap() < after_2005, "{}", path.display());
-            #[cfg(windows)]
-            assert!(meta.created().unwrap() < after_2005, "{}", path.display());
-        }
-
-        session.lock();
-        session.unlock(PASSWORD, now()).unwrap();
-        assert_eq!(*session.secret(&password).unwrap(), "hunter2");
-        session.export_file(&file, &dir.path().join("again.pdf")).unwrap();
-        assert_eq!(std::fs::read(dir.path().join("again.pdf")).unwrap(), b"contents");
+        let started = std::time::SystemTime::now() - std::time::Duration::from_secs(60);
+        session.save(Some(&edited), "github", "gh", "hunter3", EntryKind::Password).unwrap();
+        let mut after = modified_dates(dir.path());
+        let name = format!("{edited}.{ENTRY_EXT}");
+        assert!(after[&name] > started, "an edit carries the date it was made");
+        after.insert(name.clone(), before[&name]);
+        assert_eq!(after, before, "and leaves every other file alone");
     }
 
     #[test]

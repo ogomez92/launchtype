@@ -1892,6 +1892,12 @@ pub fn vault_password_dialog(parent: &Frame, changing: bool) -> Option<VaultPass
     } else {
         tr("This password encrypts everything you put in the vault, and it is the only way back in: it is not stored anywhere and cannot be recovered or reset. Keep the whole vault folder together when you back it up or move Launchtype elsewhere.")
     };
+    let warning = if changing {
+        tr("The old password still opens old copies of the vault folder, such as backups or versions kept by a sync service. If somebody may know it, delete those copies and change the passwords stored in the vault.")
+    } else {
+        tr("If you already have a vault on another computer, press Cancel and wait until its whole vault folder has been copied here. A new vault set up now could replace the key of the one you have.")
+    };
+    let help = format!("{help}\n\n{warning}");
     let dialog = Dialog::builder(parent, &title).build();
     let sizer = BoxSizer::builder(Orientation::Vertical).build();
     let help_label = StaticText::builder(&dialog).with_label(&help).build();
@@ -2203,14 +2209,15 @@ pub fn confirm_bitwarden_import(parent: &Frame, plan: &ImportPlan) -> bool {
 }
 
 /// Warn before setting up a vault on top of encrypted files whose key file is
-/// missing. No password opens those any more, and a new vault would leave them
-/// sitting there unreadable — which is worth saying out loud before it happens
-/// rather than after.
+/// missing. Either it is lost, and a new vault would leave them sitting there
+/// unreadable, or it is still on its way from another computer, and a new
+/// vault could end up replacing it — which is worth saying out loud before it
+/// happens rather than after.
 pub fn confirm_vault_orphans(parent: &Frame, count: usize) -> bool {
     question_box(
         parent,
         &format_args(
-            &tr("The vault folder holds {count} encrypted files, but the key file that goes with them is missing, so nothing can open them any more. Set up a new, empty vault anyway?"),
+            &tr("The vault folder holds {count} encrypted files, but vault.meta, the key file that goes with them, is not there. If this folder is synced or copied from another computer, choose No and wait for it to finish: a new vault set up now could replace the key of the one you have. If the key file is lost for good, nothing can open those files. Set up a new, empty vault anyway?"),
             &[("count", Arg::Int(count as i64))],
         ),
         &tr("Vault key file missing"),

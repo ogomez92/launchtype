@@ -1030,22 +1030,40 @@ impl ModeController {
             EntryKind::Folder => format_args(&tr("{name}, folder"), &[("name", Arg::Str(&entry.name))]),
             EntryKind::Password | EntryKind::Totp => entry.name.clone(),
         };
+        let label = |entry: &EntryInfo| {
+            let name = label(entry);
+            if entry.conflict {
+                return format_args(&tr("{name} (conflict copy)"), &[("name", Arg::Str(&name))]);
+            }
+            name
+        };
         let items: Vec<Item> = vault
             .entries()
             .iter()
             .map(|entry| Item {
                 name: label(entry),
-                shortcut: entry.shortcut.clone(),
+                // A conflict copy has the same shortcut as the entry, and the
+                // shortcut means the entry.
+                shortcut: if entry.conflict { String::new() } else { entry.shortcut.clone() },
                 id: entry.id.clone(),
                 kind: ItemKind::VaultEntry,
             })
             .collect();
         let empty = items.is_empty();
+        let unreadable = vault.unreadable();
         drop(vault);
 
         let mut items = self.shortcut_then_fuzzy(search, items, true);
         if search.is_empty() {
-            if empty {
+            if unreadable > 0 {
+                items.push(vault_action_item(
+                    format_args(
+                        &tr("Files in the vault folder that could not be opened: {count}"),
+                        &[("count", Arg::Int(unreadable as i64))],
+                    ),
+                    "unreadable",
+                ));
+            } else if empty {
                 items.push(vault_action_item(
                     tr("The vault is empty. Press Enter to put a secret in it."),
                     "add",

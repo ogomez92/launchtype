@@ -2,7 +2,16 @@
 //! the hand-rolled CF_HDROP code). A fresh context per call keeps the API
 //! simple; the history poller keeps its own long-lived context.
 
-use clipboard_rs::{Clipboard, ClipboardContext};
+use clipboard_rs::{Clipboard, ClipboardContent, ClipboardContext, ContentFormat};
+
+/// The format whose presence says "this is a secret, do not keep it". Password
+/// managers set it, and clipboard managers are expected to look for it. On
+/// Windows it also keeps the content out of the system's own clipboard history
+/// (Win+V) and out of the clipboard synced between devices.
+#[cfg(target_os = "macos")]
+const SECRET_MARK: &str = "org.nspasteboard.ConcealedType";
+#[cfg(not(target_os = "macos"))]
+const SECRET_MARK: &str = "ExcludeClipboardContentFromMonitorProcessing";
 
 pub fn get_text() -> Option<String> {
     let ctx = ClipboardContext::new().ok()?;
@@ -14,6 +23,33 @@ pub fn set_text(text: &str) -> bool {
         return false;
     };
     ctx.set_text(text.to_string()).is_ok()
+}
+
+/// [`set_text`] for a vault secret: marked so that clipboard histories, the
+/// system's included, leave it alone.
+///
+/// The marks go on together with the text and before it, so there is no moment
+/// at which the secret is on the clipboard without them.
+pub fn set_secret_text(text: &str) -> bool {
+    let Ok(ctx) = ClipboardContext::new() else {
+        return false;
+    };
+    let mut contents = vec![ClipboardContent::Other(SECRET_MARK.to_string(), vec![1])];
+    // The same request once more, for anything that only knows the two
+    // narrower formats Windows has for it. Each holds a DWORD, 0 for "no".
+    if cfg!(windows) {
+        for format in ["CanIncludeInClipboardHistory", "CanUploadToCloudClipboard"] {
+            contents.push(ClipboardContent::Other(format.to_string(), vec![0; 4]));
+        }
+    }
+    contents.push(ClipboardContent::Text(text.to_string()));
+    ctx.set(contents).is_ok()
+}
+
+/// Whether what is on the clipboard was put there as a secret, by this app or
+/// by a password manager.
+pub fn holds_secret(ctx: &ClipboardContext) -> bool {
+    ctx.has(ContentFormat::Other(SECRET_MARK.to_string()))
 }
 
 /// Empty the clipboard — how a copied vault secret is taken back off it once

@@ -152,7 +152,7 @@ fn main() {
     let steam_shortcuts = AppShortcutsStore::load(launchtype_core::steam::SHORTCUTS_FILE);
     let app_shortcuts = AppShortcutsStore::load(launchtype_core::apps::SHORTCUTS_FILE);
     let clipboard = Arc::new(Mutex::new(launchtype_core::clipboard_history::load_history(
-        std::path::Path::new("clipboard_history.json"),
+        std::path::Path::new(launchtype_core::clipboard_history::HISTORY_FILE),
     )));
     // Nothing is read or decrypted here: the vault is a locked door until the
     // user goes to `*` mode and gives it the master password.
@@ -202,7 +202,7 @@ fn main() {
             let mut s = shell.borrow_mut();
             s.poller = Some(ClipboardPoller::start(
                 clipboard.clone(),
-                PathBuf::from("clipboard_history.json"),
+                PathBuf::from(launchtype_core::clipboard_history::HISTORY_FILE),
             ));
             let speaker = speech::shared_speaker();
             let alert_sounds = sounds_for_ui.clone();
