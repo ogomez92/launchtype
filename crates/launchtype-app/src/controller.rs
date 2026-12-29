@@ -8,12 +8,14 @@ use std::sync::{Arc, Mutex};
 use launchtype_core::alarms::AlarmEngine;
 use launchtype_core::calendar::{self, Event, DAYS_AHEAD};
 use launchtype_core::check::Checked;
+use launchtype_core::chrome::Profile;
 use launchtype_core::apps::{without_steam, App, AppTarget};
 use launchtype_core::clipboard_history::ClipboardHistory;
 use launchtype_core::clock::{Clock, SystemClock};
 use launchtype_core::emoji;
 use launchtype_core::i18n::{fold, format_args, tr, Arg};
 use launchtype_core::mode::UiMode;
+use launchtype_core::model::{commands_file_label, commands_files_in};
 use launchtype_core::search::{exact_shortcut_match, fuzzy_search};
 use launchtype_core::settings::Settings;
 use launchtype_core::sort::SortOrder;
@@ -90,6 +92,11 @@ fn uninstall_action_item(name: String, action: &'static str) -> Item {
     Item { name, shortcut: String::new(), id: String::new(), kind: ItemKind::UninstallAction { action } }
 }
 
+/// How the row for the one in use says so.
+fn current_label(name: &str) -> String {
+    format_args(&tr("{name}, current"), &[("name", Arg::Str(name))])
+}
+
 fn vault_action_item(name: String, action: &'static str) -> Item {
     Item { name, shortcut: String::new(), id: String::new(), kind: ItemKind::VaultAction { action } }
 }
@@ -108,6 +115,8 @@ pub struct Item {
 #[allow(dead_code)] // Region's box is consumed by the M8 crop flow.
 pub enum ItemKind {
     Command { path: String, args: String, run_as_admin: bool },
+    /// A commands file to switch to. The item's id is the file.
+    CommandsFile,
     Snippet,
     /// One of the user's own `{{name}}` variables. Its `name` is the text it
     /// stands for and its `id` is the variable's name, the way the store
@@ -132,6 +141,10 @@ pub enum ItemKind {
     /// A running program in `<` mode; Enter ends every instance of it. The
     /// item's id is the program's file name.
     Task,
+    /// A Chrome profile; Enter has commands use it. The item's id is the folder
+    /// Chrome keeps it in and `profile` its name alone, for saying what was
+    /// switched to; both are empty for the row that leaves it to Chrome.
+    ChromeProfile { profile: String },
     Screenshot { action: &'static str },
     Timer,
     Alarm,
@@ -195,6 +208,9 @@ impl ItemKind {
                 // The size is last, and a long name would clip it away.
                 | ItemKind::SteamUninstall { .. }
                 | ItemKind::Task
+                // "current" is last.
+                | ItemKind::CommandsFile
+                | ItemKind::ChromeProfile { .. }
                 | ItemKind::UninstallApp { .. }
                 | ItemKind::UninstallAction { .. }
                 | ItemKind::SteamMissingAction { .. }
@@ -261,6 +277,13 @@ pub struct ModeController {
     /// kept in `task_sort` order.
     tasks: Vec<Task>,
     task_sort: TaskSort,
+    /// The commands files `>` can switch to, the one in use left out. Read on
+    /// entering the mode.
+    pub other_commands_files: Vec<String>,
+    /// Chrome's profiles and the folder of the chosen one, empty for none.
+    /// Read on entering `&`.
+    pub chrome_profiles: Vec<Profile>,
+    chrome_profile: String,
     /// Everything the OS says is installed. Refreshed on entering `@` and held
     /// for the keystrokes that follow — the scan costs a few hundred
     /// milliseconds, which is fine once per visit and not once per letter.
@@ -320,6 +343,9 @@ impl ModeController {
             uninstall_stale: false,
             tasks: Vec::new(),
             task_sort: TaskSort::default(),
+            other_commands_files: Vec::new(),
+            chrome_profiles: Vec::new(),
+            chrome_profile: String::new(),
             apps: Vec::new(),
             app_shortcuts,
             sounds,
@@ -406,6 +432,20 @@ impl ModeController {
         sort_tasks(&mut self.tasks, self.task_sort);
     }
 
+    /// Look for commands files next to the app.
+    pub fn rescan_commands_files(&mut self) {
+        let current = self.commands.name();
+        self.other_commands_files = commands_files_in(std::path::Path::new("."));
+        self.other_commands_files.retain(|file| *file != current);
+    }
+
+    /// Read Chrome's profiles. `chosen` is the one in the settings, which may
+    /// have been deleted from Chrome since.
+    pub fn rescan_chrome_profiles(&mut self, chosen: &str) {
+        self.chrome_profiles = launchtype_services::chrome::profiles();
+        self.chrome_profile = launchtype_services::chrome::existing(chosen).to_string();
+    }
+
     /// Rescan the installed applications, less the Steam games `,` mode owns.
     pub fn rescan_apps(&mut self) {
         self.apps = without_steam(scan_apps());
@@ -420,6 +460,7 @@ impl ModeController {
     pub fn items_for(&mut self, search: &str, mode: UiMode) -> Vec<Item> {
         match mode {
             UiMode::Commands => self.command_items(search),
+            UiMode::CommandsFiles => self.commands_file_items(search),
             UiMode::Snippets => self.snippet_items(search),
             UiMode::Variables => self.variable_items(search),
             UiMode::Clipboard => self.clipboard_items(search),
@@ -429,6 +470,7 @@ impl ModeController {
             UiMode::Apps => self.app_items(search),
             UiMode::UninstallApps => self.uninstall_items(search),
             UiMode::Tasks => self.task_items(search),
+            UiMode::ChromeProfiles => self.chrome_profile_items(search),
             UiMode::Screenshots => self.screenshot_items(search),
             UiMode::Timers => self.timer_items(search),
             UiMode::Alarms => self.alarm_items(search),
@@ -738,6 +780,57 @@ impl ModeController {
             .collect()
     }
 
+    /// The commands files. The one in use goes last, so that with two of them
+    /// Enter on arrival is a switch to the other.
+    fn commands_file_items(&self, search: &str) -> Vec<Item> {
+        let row = |file: &str, name: String| Item {
+            name,
+            shortcut: String::new(),
+            id: file.to_string(),
+            kind: ItemKind::CommandsFile,
+        };
+        let current = self.commands.name();
+        let mut items: Vec<Item> = self
+            .other_commands_files
+            .iter()
+            .map(|file| row(file, commands_file_label(file).to_string()))
+            .collect();
+        items.push(row(&current, current_label(commands_file_label(&current))));
+        self.search_names(search, items)
+    }
+
+    /// Chrome's profiles, then the way back to letting Chrome choose. Empty
+    /// without Chrome, which entering the mode has already said.
+    fn chrome_profile_items(&self, search: &str) -> Vec<Item> {
+        if self.chrome_profiles.is_empty() {
+            return Vec::new();
+        }
+        let row = |directory: &str, profile: &str, label: String| Item {
+            name: if directory == self.chrome_profile { current_label(&label) } else { label },
+            shortcut: String::new(),
+            id: directory.to_string(),
+            kind: ItemKind::ChromeProfile { profile: profile.to_string() },
+        };
+        let mut items: Vec<Item> = self
+            .chrome_profiles
+            .iter()
+            .map(|profile| row(&profile.directory, &profile.name, profile.label()))
+            .collect();
+        items.push(row("", "", tr("The profile Chrome used last")));
+        self.search_names(search, items)
+    }
+
+    /// Fuzzy search by name with accents folded off, for lists whose names
+    /// were written by somebody else.
+    fn search_names(&self, search: &str, items: Vec<Item>) -> Vec<Item> {
+        if search.is_empty() {
+            return items;
+        }
+        let results = fuzzy_search(&fold(search), items, |item| fold(&item.name));
+        self.sounds.play("type");
+        results
+    }
+
     /// Installed applications. Entering the mode has normally scanned already;
     /// the guard below covers the paths that reach the list without one.
     ///
@@ -993,7 +1086,7 @@ impl ModeController {
             .iter()
             .map(|device| Item {
                 name: if device.is_default {
-                    format_args(&tr("{name}, current"), &[("name", Arg::Str(&device.name))])
+                    current_label(&device.name)
                 } else {
                     device.name.clone()
                 },
@@ -1002,12 +1095,7 @@ impl ModeController {
                 kind: ItemKind::AudioDevice { direction, device: device.name.clone() },
             })
             .collect();
-        if search.is_empty() {
-            return items;
-        }
-        let results = fuzzy_search(&fold(search), items, |item| fold(&item.name));
-        self.sounds.play("type");
-        results
+        self.search_names(search, items)
     }
 
     /// The calendar's events, soonest first. With nothing typed, a row saying
@@ -1146,6 +1234,8 @@ mod tests {
             ItemKind::Timer,
             ItemKind::Stat,
             ItemKind::Task,
+            ItemKind::CommandsFile,
+            ItemKind::ChromeProfile { profile: String::new() },
             ItemKind::UninstallApp {
                 target: launchtype_core::uninstall::UninstallTarget::Command(String::new()),
             },
@@ -1153,6 +1243,67 @@ mod tests {
         for kind in kinds {
             assert_eq!(item(&long, "", kind).list_label(), long);
         }
+    }
+
+    fn controller(dir: &std::path::Path) -> ModeController {
+        ModeController::new(
+            CommandsStore::load(dir.join("work.json")),
+            Arc::new(Mutex::new(ClipboardHistory::default())),
+            Arc::new(Mutex::new(VaultSession::new(dir.join("vault"), 5))),
+            TimerStore::load(dir.join("timers.json"), chrono::Local::now()),
+            AlarmStore::load(dir.join("alarms.json")),
+            dir.to_path_buf(),
+            AppShortcutsStore::load(dir.join("steam.json")),
+            AppShortcutsStore::load(dir.join("apps.json")),
+            Arc::new(SoundPlayer::new(dir.join("sounds"), false)),
+        )
+    }
+
+    fn rows(items: Vec<Item>) -> Vec<(String, String)> {
+        items.into_iter().map(|item| (item.list_label(), item.id)).collect()
+    }
+
+    /// Enter on arrival has to be a switch, so the file in use is never first.
+    #[test]
+    fn the_commands_file_in_use_is_listed_last() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut controller = controller(dir.path());
+        let current = controller.commands.name();
+        controller.other_commands_files = vec!["commands.json".into(), "game.json".into()];
+        let row = |label: &str, file: &str| (label.to_string(), file.to_string());
+        assert_eq!(
+            rows(controller.items_for("", UiMode::CommandsFiles)),
+            [
+                row("commands", "commands.json"),
+                row("game", "game.json"),
+                row(&format!("{}, current", current.trim_end_matches(".json")), &current),
+            ]
+        );
+        assert_eq!(rows(controller.items_for("gam", UiMode::CommandsFiles))[0].1, "game.json");
+    }
+
+    #[test]
+    fn chrome_profiles_end_in_the_way_back_to_chromes_own_choice() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut controller = controller(dir.path());
+        assert!(controller.items_for("", UiMode::ChromeProfiles).is_empty(), "no Chrome, no rows");
+
+        controller.chrome_profiles = vec![
+            Profile { directory: "Default".into(), name: "Home".into(), account: String::new() },
+            Profile { directory: "Profile 1".into(), name: "Work".into(), account: "me@example.com".into() },
+        ];
+        let labels = |controller: &mut ModeController| -> Vec<String> {
+            rows(controller.items_for("", UiMode::ChromeProfiles)).into_iter().map(|row| row.0).collect()
+        };
+        assert_eq!(
+            labels(&mut controller),
+            ["Home", "Work, me@example.com", "The profile Chrome used last, current"]
+        );
+        controller.chrome_profile = "Profile 1".into();
+        assert_eq!(
+            labels(&mut controller),
+            ["Home", "Work, me@example.com, current", "The profile Chrome used last"]
+        );
     }
 
     #[test]

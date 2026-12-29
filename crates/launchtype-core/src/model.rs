@@ -110,6 +110,12 @@ pub fn commands_files_in(dir: &std::path::Path) -> Vec<String> {
     names
 }
 
+/// A commands file as it is said out loud: its name without the `.json` every
+/// one of them ends in.
+pub fn commands_file_label(file: &str) -> &str {
+    file.strip_suffix(".json").unwrap_or(file)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -175,5 +181,6 @@ mod tests {
         std::fs::write(dir.path().join("notes.txt"), SAMPLE).unwrap();
 
         assert_eq!(commands_files_in(dir.path()), vec!["commands.json", "work.json"]);
+        assert_eq!(commands_file_label("work.json"), "work");
     }
 }

@@ -22,7 +22,7 @@ behavioral reference: when in doubt, compare side by side on the same data.
 - [ ] Typing into the input field echoes normally
 - [ ] The results list has no label of its own: arrowing through it speaks only
       the items, never a "Results" prefix (and never "Sort commands by:")
-- [ ] Every mode trigger speaks its announcement (- ? . , @ ( < ' [ ] # + ! : $ = * _ / ")
+- [ ] Every mode trigger speaks its announcement (- ? . > , @ ( < & ' [ ] # + ! : $ = * _ / ")
 - [ ] Typing a search speaks the first result; multiple results speak
       "{first}, {n} search results shown, use down arrow..."
 - [ ] Down arrow in the input field focuses the result after the selected one
@@ -375,6 +375,19 @@ rows. Work on COPIES: a verified conversion deletes the original by design.
 - [ ] Settings dialog changes apply immediately (sounds toggle)
 - [ ] Settings: commands file combobox lists only commands-shaped JSONs;
       switching reloads the list without a restart; a typed new name works
+- [ ] `>` with two commands files: says which is in use and which Enter switches
+      to; Enter switches, says "Now using", and leaves you in commands mode with
+      the new list; `>` Enter goes back; the choice survives a restart
+- [ ] Switching to a file with hardcoded paths or clashing shortcuts brings up
+      the same dialogs as at startup, once per file per run
+- [ ] `&` lists Chrome's profiles; Enter opens nothing and returns to commands
+      mode; the next `{{chrome}}` command opens in that profile, with Chrome
+      closed and with it already running in another one
+- [ ] `&` "The profile Chrome used last" goes back to Chrome's own choice
+- [ ] The modes menu shows the `&` of Chrome profiles
+- [ ] A command whose program does not exist says so with the full path, and the
+      message comes to the front and is read out
+- [ ] Settings: every Alt key goes to its own field, in English and in Spanish
 - [ ] Settings: changing the SSH server drops the live connection
 - [ ] Settings: SSH password field is masked
 - [ ] Settings: shortening the vault timeout applies to the vault that is
@@ -431,7 +444,7 @@ rows. Work on COPIES: a verified conversion deletes the original by design.
 - [ ] "Fix selected" rewrites commands.json, speaks "N paths made portable",
       and running a migrated command still launches the right thing
 - [ ] Unticking a row leaves those commands alone
-- [ ] "Not now" changes nothing and asks again next start
+- [ ] "Not now" changes nothing and asks again next start, not on switching back
 - [ ] "Never ask again" changes nothing and does not ask again; the Settings
       checkbox turns it back on
 - [ ] Restarting after a fix does NOT show the dialog again

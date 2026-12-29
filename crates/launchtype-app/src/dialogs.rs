@@ -446,6 +446,15 @@ fn portabilize(path: &str) -> String {
 }
 
 fn ok_cancel_row(dialog: &Dialog, sizer: &BoxSizer) -> (Button, Button) {
+    labeled_ok_cancel_row(dialog, sizer, &tr("&OK"), &tr("&Cancel"))
+}
+
+fn labeled_ok_cancel_row(
+    dialog: &Dialog,
+    sizer: &BoxSizer,
+    ok_label: &str,
+    cancel_label: &str,
+) -> (Button, Button) {
     let row = BoxSizer::builder(Orientation::Horizontal).build();
     // ID_CANCEL lets wxDialog map Escape -> Cancel; without it on a button,
     // pressing Escape does nothing. OK deliberately does NOT get ID_OK:
@@ -453,10 +462,10 @@ fn ok_cancel_row(dialog: &Dialog, sizer: &BoxSizer) -> (Button, Button) {
     // click would carry on to wxDialog's own ID_OK handling and close the
     // dialog even after validation showed an error and returned. Every OK
     // handler ends the modal itself; set_default keeps Enter -> OK.
-    let ok = Button::builder(dialog).with_label(&tr("&OK")).build();
+    let ok = Button::builder(dialog).with_label(ok_label).build();
     let cancel = Button::builder(dialog)
         .with_id(wxdragon::id::ID_CANCEL)
-        .with_label(&tr("&Cancel"))
+        .with_label(cancel_label)
         .build();
     ok.set_default();
     row.add(&ok, 0, SizerFlag::All, 0);
@@ -529,7 +538,7 @@ pub fn command_edition_dialog(
 
     let name_entry = labeled_row(&dialog, &sizer, &tr("Display &Name:"));
     let shortcut_entry = labeled_row(&dialog, &sizer, &tr("&Shortcut (optional):"));
-    let admin_checkbox = checkbox(&dialog, &tr("Run as &administrator"));
+    let admin_checkbox = checkbox(&dialog, &tr("Run as ad&ministrator"));
     sizer.add(&admin_checkbox, 0, SizerFlag::All, 0);
     let (ok, cancel) = ok_cancel_row(&dialog, &sizer);
     dialog.set_sizer_and_fit(sizer, true);
@@ -915,17 +924,17 @@ pub fn settings_dialog(
     let dialog = Dialog::builder(parent, &tr("Settings")).build();
     let sizer = BoxSizer::builder(Orientation::Vertical).build();
 
-    let sounds_cb = checkbox(&dialog, &tr("Enable &sounds"));
+    let sounds_cb = checkbox(&dialog, &tr("Ena&ble sounds"));
     sounds_cb.set_value(settings.settings.enable_sounds);
     sizer.add(&sounds_cb, 0, SizerFlag::All, 5);
-    let minimized_cb = checkbox(&dialog, &tr("Start &minimized"));
+    let minimized_cb = checkbox(&dialog, &tr("Start minimi&zed"));
     minimized_cb.set_value(settings.settings.start_minimized);
     sizer.add(&minimized_cb, 0, SizerFlag::All, 5);
     let snippets_cb = checkbox(&dialog, &tr("Start in s&nippets mode when invoked"));
     snippets_cb.set_value(settings.settings.snippets_on_invoke);
     sizer.add(&snippets_cb, 0, SizerFlag::All, 5);
     let portability_cb =
-        checkbox(&dialog, &tr("Check for machine-s&pecific paths at startup"));
+        checkbox(&dialog, &tr("Check commands files for machine-s&pecific paths"));
     portability_cb.set_value(settings.settings.portability_check);
     sizer.add(&portability_cb, 0, SizerFlag::All, 5);
 
@@ -958,23 +967,23 @@ pub fn settings_dialog(
     vault_clip_row.add(&vault_clip_spin, 0, SizerFlag::All, 0);
     sizer.add_sizer(&vault_clip_row, 0, SizerFlag::All, 5);
 
-    let steam_label = StaticText::builder(&dialog).with_label(&tr("Steam &library path:")).build();
+    let steam_label = StaticText::builder(&dialog).with_label(&tr("Steam l&ibrary path:")).build();
     sizer.add(&steam_label, 0, SizerFlag::All, 5);
     let steam_row = BoxSizer::builder(Orientation::Horizontal).build();
     let steam_entry = TextCtrl::builder(&dialog).build();
-    ax_name(&steam_entry, &tr("Steam &library path:"));
+    ax_name(&steam_entry, &tr("Steam l&ibrary path:"));
     steam_entry.set_value(&settings.settings.steam_library);
-    let browse = Button::builder(&dialog).with_label(&tr("&Browse...")).build();
+    let browse = Button::builder(&dialog).with_label(&tr("Browse...")).build();
     steam_row.add(&steam_entry, 1, SizerFlag::Expand, 5);
     steam_row.add(&browse, 0, SizerFlag::All, 0);
     sizer.add_sizer(&steam_row, 0, SizerFlag::Expand, 5);
 
     let ai_label = StaticText::builder(&dialog)
-        .with_label(&tr("AI model for screenshot descriptions:"))
+        .with_label(&tr("&AI model for screenshot descriptions:"))
         .build();
     sizer.add(&ai_label, 0, SizerFlag::All, 5);
     let ai_choice = Choice::builder(&dialog).build();
-    ax_name(&ai_choice, &tr("AI model for screenshot descriptions:"));
+    ax_name(&ai_choice, &tr("&AI model for screenshot descriptions:"));
     ai_choice.append(&tr("Claude Opus (best quality)"));
     ai_choice.append(&tr("Claude Sonnet (balanced)"));
     ai_choice.append(&tr("Claude Haiku (fastest, lightest)"));
@@ -1046,7 +1055,7 @@ pub fn settings_dialog(
     let ffmpeg_entry = TextCtrl::builder(&dialog).build();
     ax_name(&ffmpeg_entry, &tr("&ffmpeg program or folder:"));
     ffmpeg_entry.set_value(&settings.settings.ffmpeg_path);
-    let ffmpeg_browse = Button::builder(&dialog).with_label(&tr("Br&owse...")).build();
+    let ffmpeg_browse = Button::builder(&dialog).with_label(&tr("Browse...")).build();
     ffmpeg_row.add(&ffmpeg_static, 0, SizerFlag::All, 0);
     ffmpeg_row.add(&ffmpeg_entry, 1, SizerFlag::Expand, 0);
     ffmpeg_row.add(&ffmpeg_browse, 0, SizerFlag::All, 0);
@@ -1059,11 +1068,11 @@ pub fn settings_dialog(
 
     let whisper_row = BoxSizer::builder(Orientation::Horizontal).build();
     let whisper_static =
-        StaticText::builder(&dialog).with_label(&tr("&Whisper transcriber:")).build();
+        StaticText::builder(&dialog).with_label(&tr("W&hisper transcriber:")).build();
     let whisper_entry = TextCtrl::builder(&dialog).build();
-    ax_name(&whisper_entry, &tr("&Whisper transcriber:"));
+    ax_name(&whisper_entry, &tr("W&hisper transcriber:"));
     whisper_entry.set_value(&settings.settings.whisper_path);
-    let whisper_browse = Button::builder(&dialog).with_label(&tr("Brow&se...")).build();
+    let whisper_browse = Button::builder(&dialog).with_label(&tr("Browse...")).build();
     whisper_row.add(&whisper_static, 0, SizerFlag::All, 0);
     whisper_row.add(&whisper_entry, 1, SizerFlag::Expand, 0);
     whisper_row.add(&whisper_browse, 0, SizerFlag::All, 0);
@@ -1072,7 +1081,7 @@ pub fn settings_dialog(
     let whisper_model_entry = labeled_row(
         &dialog,
         &sizer,
-        &tr("Whisper &model (a name, or a ggml file for whisper.cpp):"),
+        &tr("Whisper model (a name, or a &ggml file for whisper.cpp):"),
     );
     whisper_model_entry.set_value(&settings.settings.whisper_model);
 
@@ -1103,7 +1112,7 @@ pub fn settings_dialog(
     let ssh_key_entry = TextCtrl::builder(&dialog).build();
     ax_name(&ssh_key_entry, &tr("SSH private &key file (optional):"));
     ssh_key_entry.set_value(&settings.settings.ssh_key_path);
-    let ssh_key_browse = Button::builder(&dialog).with_label(&tr("B&rowse...")).build();
+    let ssh_key_browse = Button::builder(&dialog).with_label(&tr("Browse...")).build();
     ssh_key_row.add(&ssh_key_label, 0, SizerFlag::All, 0);
     ssh_key_row.add(&ssh_key_entry, 1, SizerFlag::Expand, 0);
     ssh_key_row.add(&ssh_key_browse, 0, SizerFlag::All, 0);
@@ -1116,7 +1125,7 @@ pub fn settings_dialog(
     // Realtime mode's `ca` item asks for this the first time it is used; here
     // is where a key is swapped for another one.
     let claude_api_key_entry =
-        labeled_password_row(&dialog, &sizer, &tr("Cl&aude API key (realtime ca item):"));
+        labeled_password_row(&dialog, &sizer, &tr("Claude API key (&realtime ca item):"));
     claude_api_key_entry.set_value(&settings.settings.claude_api_key);
 
     // `;` mode asks for the key the first time too. The account is only asked
@@ -1137,7 +1146,9 @@ pub fn settings_dialog(
         .build();
     sizer.add(&hint, 0, SizerFlag::All, 5);
 
-    let (ok, cancel) = ok_cancel_row(&dialog, &sizer);
+    // There are about as many fields here as letters, so the buttons go without:
+    // Enter and Escape press these two, and each Browse follows its field.
+    let (ok, cancel) = labeled_ok_cancel_row(&dialog, &sizer, &tr("OK"), &tr("Cancel"));
     // Fitting matters beyond looks: at the default size everything past the
     // fold is piled onto the same spot, and VoiceOver orders controls by where
     // they sit on screen, so labels ended up nowhere near their fields.
@@ -2427,7 +2438,7 @@ pub fn steam_api_key_dialog(
         ))
         .build();
     sizer.add(&help, 0, SizerFlag::All, 5);
-    let open_button = Button::builder(&dialog).with_label(&tr("&Open the Steam key page")).build();
+    let open_button = Button::builder(&dialog).with_label(&tr("O&pen the Steam key page")).build();
     sizer.add(&open_button, 0, SizerFlag::All, 5);
     let key_entry = labeled_password_row(&dialog, &sizer, &tr("API &key:"));
     key_entry.set_value(current_key);

@@ -73,7 +73,7 @@ The bundle is built for the host architecture only. `libprism.a` is universal, s
 | `crates/launchtype-app` | The wxDragon UI, dialogs, global hotkey, speech |
 | `crates/prism`, `crates/prism-sys` | Safe wrapper and bindings for the Prism speech SDK |
 
-Translations are gettext catalogs in `assets/locale/<lang>/LC_MESSAGES/`. `scripts/compile_catalog.py` compiles a `.po` into a `.mo`, and `scripts/check_msgids.py` checks that every translatable string in the code has an entry.
+Translations are gettext catalogs in `assets/locale/<lang>/LC_MESSAGES/`. `scripts/compile_catalog.py` compiles a `.po` into a `.mo`, and `scripts/check_msgids.py` checks that every translatable string in the code has an entry. `scripts/check_mnemonics.py` checks that no window uses the same Alt key twice, in either language.
 
 ## Usage
 
@@ -199,7 +199,7 @@ The Browse button also does this for you: pick a file inside your user folder an
 
 ### The startup check
 
-When Launchtype finds paths that only work on this machine it offers to replace them, once, at startup. The list is grouped by rule rather than by command — one line reading `C:\Program Files\Google\Chrome\Application\chrome.exe becomes {{chrome}} (189 used)` rather than 189 separate rows — and everything is ticked by default. "Fix selected" rewrites them, "Not now" asks again next time, and "Never ask again" turns the check off (you can turn it back on in Settings).
+When Launchtype finds paths that only work on this machine it offers to replace them. It looks the first time each commands file is used after Launchtype starts, whether that is at startup or on switching to it. The list is grouped by rule rather than by command — one line reading `C:\Program Files\Google\Chrome\Application\chrome.exe becomes {{chrome}} (189 used)` rather than 189 separate rows — and everything is ticked by default. "Fix selected" rewrites them, "Not now" asks again the next time Launchtype runs, and "Never ask again" turns the check off (you can turn it back on in Settings).
 
 The same dialog also lists paths that no variable can rescue — a drive letter or a network share that only exists on the machine the command was added on. Those are shown for information only; edit or delete those commands yourself. They never open the dialog on their own, so a few dead drive letters will not nag you at every start.
 
@@ -265,18 +265,26 @@ The Settings button in the UI opens a dialog where you can persist the following
 - Enable sounds
 - Start minimized
 - Start in snippets mode when invoked
-- Check for machine-specific paths at startup (see [Portable paths](#portable-paths-variables))
+- Check commands files for machine-specific paths (see [Portable paths](#portable-paths-variables))
 - Steam library path
 - Steam Web API key and Steam account, for [not installed Steam games](#steam-games-not-installed)
 - AI model used for screenshot descriptions (Claude Opus, Sonnet or Haiku)
 - Interface language (same as the system, English or Spanish) — applied the next time the app starts
 - Date format: the order typed dates are read in, year first either way — year, month, day (US, `20251001`) or year, day, month (European, `20150110`). Used by [Google Calendar mode](#google-calendar)
-- Commands file — a dropdown of every commands-shaped `.json` sitting next to the app, so you can keep separate sets (work, home, a game) and switch between them without restarting. You can also type a new name to start a fresh one.
+- Commands file — a dropdown of every commands-shaped `.json` sitting next to the app, so you can keep separate sets (work, home, a game) and switch between them without restarting. You can also type a new name to start a fresh one. [`>` mode](#switching-commands-files) switches faster.
 - SSH server, port, user name, private key file and password, used by SSH mode
 - Vault lock timeout in idle minutes, and how many seconds a copied vault secret may sit on the clipboard (see [Encrypted vault](#encrypted-vault))
 - ffmpeg program or folder, whether a verified conversion deletes the original, and the Whisper transcriber and model, all used by [path mode](#path-mode). Leave the two program boxes empty to look for them on `PATH`.
 
 Command line flags override these persisted settings for the current run (for example, passing `-q` disables sounds even if the setting is enabled, and passing `-m` starts minimized even if the setting is off).
+
+Every field has an Alt key of its own. OK, Cancel and the Browse buttons have none: Enter saves, Escape cancels, and each Browse button comes right after its field.
+
+## Switching commands files
+
+Type `>` (greater than) to switch between the commands files next to the app, such as one for home and one for work. Launchtype says which one is in use and which one Enter will switch to. The one in use is last in the list, so with two files `>` and then Enter always swaps them. With more, arrow to the one you want or type part of its name.
+
+After a switch you are back in commands mode with the new file, ready to run something from it. The choice is remembered for the next start, unless this run was started with `-c`.
 
 ## Merging another commands file
 
@@ -431,6 +439,16 @@ The list does not change while you are reading it. It is read again when a task 
 Programs the computer cannot run without are left out, because ending one crashes the machine or signs you out: on Windows `csrss`, `lsass`, `services`, `smss`, `svchost`, `wininit`, `winlogon` and the system's own processes; on macOS `kernel_task`, `launchd`, `loginwindow` and `WindowServer`. So is Launchtype itself, which has an Exit button.
 
 To go back to commands mode, press the period key (.).
+
+## Chrome profiles
+
+Type `&` (ampersand) to list the profiles Google Chrome has on this computer, each with the account signed in to it. Press Enter on one to switch to it. Chrome does not open then: it opens in that profile the next time a command opens it, and you are back in commands mode, ready to run one.
+
+The profile in use is marked "current", and it stays in use until you pick another. The last row, "The profile Chrome used last", goes back to letting Chrome decide.
+
+The choice applies to commands that run `{{chrome}}`, or the installed Chrome by its full path. A command that already has `--profile-directory` among its arguments keeps its own profile. It does not apply to `{{browser}}`, because the system opens those links and cannot be told a profile, or to Chrome opened from outside Launchtype.
+
+To leave without switching, press the period key (.).
 
 ## Screenshots
 
@@ -749,6 +767,7 @@ The app has several modes, each accessed by typing a special character in the in
 | Character | Mode | Description |
 |-----------|------|-------------|
 | (default) | Commands | Launch saved commands and applications |
+| `>` | Commands files | Switch to another commands file |
 | `-` | Snippets | Copy text snippets to clipboard |
 | `?` | Clipboard | Access clipboard history |
 | `,` | Steam | Launch installed Steam games |
@@ -757,6 +776,7 @@ The app has several modes, each accessed by typing a special character in the in
 | `@` | Applications | Launch any program installed on this machine |
 | `(` | Uninstall apps | Uninstall installed programs, largest first, or by name, install date or publisher |
 | `<` | Task manager | End running programs, every instance at once, sorted by memory, CPU, name or instances |
+| `&` | Chrome profiles | Choose the profile commands open Chrome in |
 | `'` | Screenshots | Capture, describe or crop a window or the full screen |
 | `[` | Timers | Count down for X minutes (one-shot or repeating), or sound every so often as a stopwatch |
 | `]` | Alarms | Fire at a time of day (24-hour) |

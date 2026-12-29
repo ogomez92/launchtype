@@ -44,6 +44,11 @@ impl CommandsStore {
         store
     }
 
+    /// The file these commands came from, as it was named to [`Self::load`].
+    pub fn name(&self) -> String {
+        self.path.to_string_lossy().into_owned()
+    }
+
     pub fn sync(&self) {
         let _ = atomic_write_json(&self.path, &self.file, None);
     }

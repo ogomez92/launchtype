@@ -8,6 +8,7 @@ use std::sync::Arc;
 
 use launchtype_core::i18n::{format_args, tr, Arg};
 use launchtype_core::mode::UiMode;
+use launchtype_core::model::commands_file_label;
 use launchtype_core::query;
 use launchtype_core::settings::SettingsStore;
 use launchtype_core::snippet_vars::{self, Ask};
@@ -17,6 +18,7 @@ use launchtype_services::runner::run_command;
 use launchtype_services::scheduler::Scheduler;
 use launchtype_services::sounds::SoundPlayer;
 use launchtype_services::ssh::SshSession;
+use launchtype_services::stores::CommandsStore;
 use launchtype_services::vault::VaultLocker;
 use launchtype_services::audio_devices::{self, Direction};
 use launchtype_services::{apps, clipboard, notebrook, steam};
@@ -72,6 +74,8 @@ pub struct Shell {
     /// `-c/--commands` was given, so the Settings commands-file picker must
     /// not fight the command line for the rest of this run.
     pub commands_file_from_cli: bool,
+    /// The commands files [`check_commands_file`] has looked over in this run.
+    checked_files: Vec<String>,
     /// Set while the input field is collecting a command's `{{query}}`
     /// parameters instead of searching. `None` the rest of the time.
     pub pending_query: Option<PendingQuery>,
@@ -209,6 +213,7 @@ pub fn build_shell(
         cli_snippets_on_invoke,
         cli_quiet,
         commands_file_from_cli,
+        checked_files: Vec::new(),
         pending_query: None,
         ssh: None,
         ssh_busy: false,
@@ -625,7 +630,7 @@ fn copy_clicked(shell: &SharedShell) {
 
 /// Open Settings, and apply what changed to the running app.
 fn settings_clicked(shell: &SharedShell) {
-    {
+    let switched = {
         let mut s = shell.borrow_mut();
         let frame = s.frame;
         let before = s.settings.settings.clone();
@@ -643,16 +648,11 @@ fn settings_clicked(shell: &SharedShell) {
             .set_lock_after_minutes(after.vault_lock_minutes);
         // A different commands file takes effect immediately, unless
         // -c pinned one for this run.
-        if after.commands_file != before.commands_file && !s.commands_file_from_cli {
-            s.controller.commands =
-                launchtype_services::stores::CommandsStore::load(&after.commands_file);
-            speak_now(
-                &format_args(
-                    &tr("Now using {file}"),
-                    &[("file", Arg::Str(&after.commands_file))],
-                ),
-                true,
-            );
+        let switched =
+            after.commands_file != before.commands_file && !s.commands_file_from_cli;
+        if switched {
+            s.controller.commands = CommandsStore::load(&after.commands_file);
+            speak_now(&now_using(&after.commands_file), true);
         }
         // Re-point SSH mode at the new server on its next use.
         if crate::ssh_flows::config_changed(&before, &after) {
@@ -660,8 +660,62 @@ fn settings_clicked(shell: &SharedShell) {
             s.ssh_busy = false;
             s.controller.ssh_output.clear();
         }
-    }
+        switched
+    };
     update_list(shell);
+    if switched {
+        check_commands_file(shell);
+    }
+}
+
+fn now_using(file: &str) -> String {
+    format_args(&tr("Now using {file}"), &[("file", Arg::Str(commands_file_label(file)))])
+}
+
+/// Enter on a commands file: use it from now on, and go back to commands mode
+/// with it, since running something out of it is what comes next.
+fn switch_commands_file(shell: &SharedShell, file: &str) {
+    {
+        let mut s = shell.borrow_mut();
+        s.controller.commands = CommandsStore::load(file);
+        // A run started with -c is a detour: switching within it is part of
+        // the detour, not a new choice for the next run.
+        if !s.commands_file_from_cli {
+            s.settings.settings.commands_file = file.to_string();
+            let _ = s.settings.save();
+        }
+    }
+    back_to_commands(shell, &now_using(file));
+    check_commands_file(shell);
+}
+
+/// Enter on a Chrome profile: have commands that open Chrome open it in this
+/// one from now on. Chrome itself is left alone until one does.
+fn switch_chrome_profile(shell: &SharedShell, directory: &str, profile: &str) {
+    {
+        let mut s = shell.borrow_mut();
+        s.settings.settings.chrome_profile = directory.to_string();
+        let _ = s.settings.save();
+    }
+    let done = if profile.is_empty() {
+        tr("Commands will open Chrome in the profile it used last")
+    } else {
+        format_args(
+            &tr("Commands will open Chrome in the profile {name}"),
+            &[("name", Arg::Str(profile))],
+        )
+    };
+    back_to_commands(shell, &done);
+}
+
+/// Return to commands mode saying what was just done, in place of the mode's
+/// own announcement.
+fn back_to_commands(shell: &SharedShell, done: &str) {
+    switch_to_mode(shell, UiMode::Commands);
+    let s = shell.borrow();
+    s.edit.set_focus();
+    s.sounds.play("match");
+    speak_now(done, true);
 }
 
 /// Delete the selected row, or the shortcut of one that is not ours to delete.
@@ -1022,15 +1076,30 @@ enum ModeEntry {
 fn apply_mode_switch(s: &mut Shell, new_mode: UiMode) -> ModeEntry {
     // Leaving for another mode abandons whatever command was mid-question.
     end_query(s);
-    // Path mode is the one mode whose announcement reports something it had to
-    // go and find, so its look at the clipboard happens before the sentence
-    // rather than after it. Everywhere else the setup below runs while the
-    // announcement is still being spoken.
-    let announcement = if new_mode == UiMode::Paths {
-        s.controller.rescan_clipboard_paths();
-        path_announcement(&s.controller.paths)
-    } else {
-        mode_announcement(new_mode)
+    // These modes' announcements report something they had to go and find, so
+    // the look happens before the sentence rather than after it. Everywhere
+    // else the setup below runs while the announcement is still being spoken.
+    let announcement = match new_mode {
+        UiMode::Paths => {
+            s.controller.rescan_clipboard_paths();
+            path_announcement(&s.controller.paths)
+        }
+        UiMode::CommandsFiles => {
+            s.controller.rescan_commands_files();
+            commands_files_announcement(
+                &s.controller.commands.name(),
+                s.controller.other_commands_files.first(),
+            )
+        }
+        UiMode::ChromeProfiles => {
+            s.controller.rescan_chrome_profiles(&s.settings.settings.chrome_profile);
+            if s.controller.chrome_profiles.is_empty() {
+                tr("Chrome profiles mode, no Chrome profiles found on this computer")
+            } else {
+                mode_announcement(new_mode)
+            }
+        }
+        _ => mode_announcement(new_mode),
     };
     speak_now(&announcement, true);
     let mut entry = ModeEntry::Nothing;
@@ -1105,6 +1174,9 @@ fn mode_announcement(mode: UiMode) -> String {
         UiMode::Snippets => tr("snippet mode"),
         UiMode::Clipboard => tr("Clipboard history mode"),
         UiMode::Commands => tr("commands mode"),
+        // Entering `>` always says which file is in use; see
+        // [`commands_files_announcement`].
+        UiMode::CommandsFiles => tr("commands files mode"),
         UiMode::Steam => tr("Steam games mode"),
         UiMode::SteamNotInstalled => {
             tr("not installed Steam games mode, press enter on a game to install it")
@@ -1115,6 +1187,7 @@ fn mode_announcement(mode: UiMode) -> String {
         UiMode::Apps => tr("applications mode, type the name of a program to launch it"),
         UiMode::UninstallApps => tr("uninstall apps mode, press enter on an app to uninstall it"),
         UiMode::Tasks => tr("task manager mode, press enter on a task to end it"),
+        UiMode::ChromeProfiles => tr("Chrome profiles mode, press enter on a profile to switch to it"),
         UiMode::Screenshots => tr("screenshots mode"),
         UiMode::Timers => tr("timers mode"),
         UiMode::Alarms => tr("alarms mode"),
@@ -1140,6 +1213,23 @@ fn mode_announcement(mode: UiMode) -> String {
         }
         UiMode::Regions => unreachable!("no trigger char"),
     }
+}
+
+/// What entering `>` says: which file is in use, and which one Enter would
+/// switch to, since the first row is not read out on arrival.
+fn commands_files_announcement(current: &str, next: Option<&String>) -> String {
+    let message = match next {
+        Some(_) => tr("{mode}, using {current}, press enter for {next}"),
+        None => tr("{mode}, {current} is the only one"),
+    };
+    format_args(
+        &message,
+        &[
+            ("mode", Arg::Str(&mode_announcement(UiMode::CommandsFiles))),
+            ("current", Arg::Str(commands_file_label(current))),
+            ("next", Arg::Str(next.map_or("", |file| commands_file_label(file)))),
+        ],
+    )
 }
 
 /// What entering path mode says out loud.
@@ -1170,6 +1260,7 @@ fn path_announcement(targets: &[launchtype_core::paths::Target]) -> String {
 fn mode_name(mode: UiMode) -> String {
     match mode {
         UiMode::Commands => tr("Commands"),
+        UiMode::CommandsFiles => tr("Commands files"),
         UiMode::Snippets => tr("Snippets"),
         UiMode::Variables => tr("Substitution variables"),
         UiMode::Paths => tr("Paths on the clipboard"),
@@ -1182,6 +1273,7 @@ fn mode_name(mode: UiMode) -> String {
         UiMode::Apps => tr("Applications"),
         UiMode::UninstallApps => tr("Uninstall apps"),
         UiMode::Tasks => tr("Task manager"),
+        UiMode::ChromeProfiles => tr("Chrome profiles"),
         UiMode::Screenshots => tr("Screenshots"),
         UiMode::Timers => tr("Timers"),
         UiMode::Alarms => tr("Alarms"),
@@ -1208,7 +1300,8 @@ fn show_modes_menu(shell: &SharedShell) {
     };
     let mut builder = Menu::builder();
     for (index, &mode) in UiMode::MENU_MODES.iter().enumerate() {
-        let trigger = mode.trigger_char().unwrap_or(' ');
+        // A lone `&` marks a menu mnemonic; doubled, it is the character.
+        let trigger = mode.trigger_char().unwrap_or(' ').to_string().replace('&', "&&");
         let label = format!("{} ({})", mode_name(mode), trigger);
         builder = builder.append_check_item(MODE_MENU_BASE_ID + index as i32, &label, "");
     }
@@ -1396,6 +1489,8 @@ pub fn run_clicked(shell: &SharedShell) {
         ItemKind::SteamMissingAction { action } => crate::steam_flows::run_action(shell, action),
         ItemKind::UninstallAction { action } => crate::uninstall_flows::run_action(shell, action),
         ItemKind::Task => crate::task_flows::end_task(shell, &item.id),
+        ItemKind::CommandsFile => switch_commands_file(shell, &item.id),
+        ItemKind::ChromeProfile { profile } => switch_chrome_profile(shell, &item.id, &profile),
         // A Store app or a bundle goes without the program asking, so it is
         // asked about here, and the window stays up to hear how it went.
         ItemKind::UninstallApp { target } if target.needs_confirmation() => {
@@ -1470,10 +1565,12 @@ fn run_and_report(shell: &SharedShell, item: &Item, kind: ItemKind) {
         frame.show(false);
     }
     if let Err(message) = run_hidden_action(shell, item, kind) {
-        // Python interpolated this inside _() as an f-string, so the msgid
-        // never existed in the catalog: always English there too.
-        let msg = format!("Something went wrong while running your command: {message}");
-        show_error(&shell.borrow().frame, "Oops...", &msg);
+        shell.borrow().sounds.play("error");
+        let text =
+            format_args(&tr("This could not be run: {reason}"), &[("reason", Arg::Str(&message))]);
+        // The window was hidden above, and an error over a hidden window never
+        // comes to the front to be read out.
+        report_error(shell, &tr("Oops..."), &text);
     }
 }
 
@@ -1636,6 +1733,7 @@ fn run_hidden_action(shell: &SharedShell, item: &Item, kind: ItemKind) -> Result
                         run_as_admin,
                         &s.sounds,
                         &launchtype_services::portable::vars(),
+                        launchtype_services::chrome::existing(&s.settings.settings.chrome_profile),
                     ),
                     item.id.clone(),
                 )
@@ -1940,10 +2038,26 @@ pub fn report_error(shell: &SharedShell, title: &str, text: &str) {
     with_window_up(shell, |frame| show_error(frame, title, text));
 }
 
-/// On startup, warn once when a keyboard shortcut is shared by two or more
-/// commands. Only the first matching command ever runs, so the rest are dead;
+/// Look over the commands file in use the first time it is used in this run, at
+/// startup or on switching to it. Once per file, so that going back and forth
+/// between two does not bring up the same dialogs every time.
+pub fn check_commands_file(shell: &SharedShell) {
+    {
+        let mut s = shell.borrow_mut();
+        let file = s.controller.commands.name();
+        if s.checked_files.contains(&file) {
+            return;
+        }
+        s.checked_files.push(file);
+    }
+    // One after the other: each dialog is closed before the next can open.
+    warn_shortcut_conflicts(shell);
+    check_portability(shell);
+}
+
+/// Warn when a keyboard shortcut is shared by two or more commands. Only the first matching command ever runs, so the rest are dead;
 /// listing them lets the user go fix the clash.
-pub fn warn_shortcut_conflicts(shell: &SharedShell) {
+fn warn_shortcut_conflicts(shell: &SharedShell) {
     let conflicts = shell.borrow().controller.commands.file.shortcut_conflicts();
     if conflicts.is_empty() {
         return;
@@ -1960,16 +2074,15 @@ pub fn warn_shortcut_conflicts(shell: &SharedShell) {
     });
 }
 
-/// On startup, offer to replace machine-specific paths (a hardcoded user
+/// Offer to replace machine-specific paths (a hardcoded user
 /// folder, a browser executable) with placeholders that each machine resolves
 /// for itself.
 ///
-/// Runs after the shortcut-conflict warning so the two never stack up, and is
-/// skipped once the user answers "never ask again". The scan is pure string
+/// Skipped once the user answers "never ask again". The scan is pure string
 /// matching against this machine's placeholder values — it must never touch
 /// the filesystem, because it runs before the event loop starts and one probe
 /// of an offline network share once held startup hostage for seconds.
-pub fn check_portability(shell: &SharedShell) {
+fn check_portability(shell: &SharedShell) {
     let report = {
         let s = shell.borrow();
         if !s.settings.settings.portability_check {
@@ -2009,9 +2122,14 @@ pub fn check_portability(shell: &SharedShell) {
                 s.controller.commands.sync();
                 // Settings hold machine-specific paths too, and they were
                 // counted in the same report. Borrow the struct once so the
-                // two fields are disjoint borrows rather than two of `s`.
+                // fields are disjoint borrows rather than several of `s`.
                 let settings = &mut s.settings.settings;
-                for field in [&mut settings.steam_library, &mut settings.ssh_key_path] {
+                for field in [
+                    &mut settings.steam_library,
+                    &mut settings.ssh_key_path,
+                    &mut settings.ffmpeg_path,
+                    &mut settings.whisper_path,
+                ] {
                     if let Some(fixed) =
                         launchtype_core::portable::apply_to_setting(field, &selected, &vars)
                     {

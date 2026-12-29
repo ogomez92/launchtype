@@ -73,7 +73,7 @@ El paquete se compila solo para la arquitectura de la máquina. `libprism.a` es 
 | `crates/launchtype-app` | La interfaz wxDragon, los diálogos, el atajo global y la voz |
 | `crates/prism`, `crates/prism-sys` | Envoltorio seguro y bindings del SDK de voz Prism |
 
-Las traducciones son catálogos gettext en `assets/locale/<idioma>/LC_MESSAGES/`. `scripts/compile_catalog.py` compila un `.po` en un `.mo`, y `scripts/check_msgids.py` comprueba que toda cadena traducible del código tenga su entrada.
+Las traducciones son catálogos gettext en `assets/locale/<idioma>/LC_MESSAGES/`. `scripts/compile_catalog.py` compila un `.po` en un `.mo`, y `scripts/check_msgids.py` comprueba que toda cadena traducible del código tenga su entrada. `scripts/check_mnemonics.py` comprueba que ninguna ventana use dos veces la misma tecla Alt, en ninguno de los dos idiomas.
 
 ## Uso
 
@@ -199,7 +199,7 @@ El botón Examinar también lo hace por ti: si eliges un archivo dentro de tu ca
 
 ### La comprobación al iniciar
 
-Cuando Launchtype encuentra rutas que solo funcionan en este equipo, ofrece reemplazarlas una vez, al iniciar. La lista se agrupa por regla y no por comando (una sola línea que dice `C:\Program Files\Google\Chrome\Application\chrome.exe pasa a ser {{chrome}} (189 en uso)` en vez de 189 filas distintas) y todo viene marcado por omisión. "Corregir seleccionados" las reescribe, "Ahora no" vuelve a preguntar la próxima vez y "No preguntar nunca más" desactiva la comprobación (puedes reactivarla en Ajustes).
+Cuando Launchtype encuentra rutas que solo funcionan en este equipo, ofrece reemplazarlas. Lo comprueba la primera vez que se usa cada archivo de comandos desde que se inicia Launchtype, ya sea al arrancar o al cambiar a él. La lista se agrupa por regla y no por comando (una sola línea que dice `C:\Program Files\Google\Chrome\Application\chrome.exe pasa a ser {{chrome}} (189 en uso)` en vez de 189 filas distintas) y todo viene marcado por omisión. "Corregir seleccionados" las reescribe, "Ahora no" vuelve a preguntar la próxima vez que se ejecute Launchtype y "No preguntar nunca más" desactiva la comprobación (puedes reactivarla en Ajustes).
 
 El mismo diálogo lista también las rutas que ninguna variable puede rescatar: una letra de unidad o un recurso de red que solo existe en el equipo donde se añadió el comando. Se muestran solo a título informativo; esos comandos hay que editarlos o borrarlos a mano. Nunca abren el diálogo por sí solas, así que unas cuantas unidades muertas no te darán la lata en cada arranque.
 
@@ -265,18 +265,26 @@ El botón Ajustes de la interfaz abre un diálogo donde puedes guardar estas pre
 - Habilitar sonidos
 - Arrancar minimizado
 - Arrancar en modo sustituciones al invocar
-- Buscar rutas específicas de este equipo al iniciar (ver [Rutas portables](#rutas-portables-variables))
+- Buscar rutas específicas de este equipo en los archivos de comandos (ver [Rutas portables](#rutas-portables-variables))
 - Ruta de la biblioteca de Steam
 - Clave de la API web de Steam y cuenta de Steam, para los [juegos de Steam no instalados](#juegos-de-steam-no-instalados)
 - Modelo de IA para las descripciones de capturas (Claude Opus, Sonnet o Haiku)
 - Idioma de la interfaz (el mismo del sistema, inglés o español); se aplica al reiniciar la aplicación
 - Formato de fecha: el orden en que se leen las fechas escritas, siempre con el año primero: año, mes, día (EE. UU., `20251001`) o año, día, mes (europeo, `20150110`). Lo usa el [modo Google Calendar](#google-calendar)
-- Archivo de comandos: una lista desplegable con todos los `.json` con forma de comandos que hay junto a la aplicación, para mantener conjuntos separados (trabajo, casa, un juego) y cambiar entre ellos sin reiniciar. También puedes escribir un nombre nuevo para empezar uno desde cero.
+- Archivo de comandos: una lista desplegable con todos los `.json` con forma de comandos que hay junto a la aplicación, para mantener conjuntos separados (trabajo, casa, un juego) y cambiar entre ellos sin reiniciar. También puedes escribir un nombre nuevo para empezar uno desde cero. Con el [modo `>`](#cambiar-de-archivo-de-comandos) se cambia más rápido.
 - Servidor, puerto, usuario, archivo de clave privada y contraseña de SSH, que usa el modo SSH
 - Minutos sin usar tras los que se bloquea la caja fuerte, y segundos que un secreto copiado puede quedarse en el portapapeles (ver [Caja fuerte cifrada](#caja-fuerte-cifrada))
 - Programa o carpeta de ffmpeg, si una conversión verificada borra el original, y el transcriptor Whisper y su modelo, todo ello para el [modo rutas](#modo-rutas). Deja vacías las dos casillas de programa para que se busquen en el `PATH`.
 
 Los parámetros de línea de comandos tienen prioridad sobre estos ajustes durante la ejecución actual (por ejemplo, pasando `-q` se desactivan los sonidos aunque el ajuste esté habilitado, y pasando `-m` se arranca minimizado aunque el ajuste esté desactivado).
+
+Cada campo tiene su propia tecla Alt. OK, Cancelar y los botones Examinar no tienen: Intro guarda, Escape cancela y cada botón Examinar va justo después de su campo.
+
+## Cambiar de archivo de comandos
+
+Escribe `>` (mayor que) para cambiar entre los archivos de comandos que hay junto a la aplicación, por ejemplo uno de casa y otro del trabajo. Launchtype dice cuál está en uso y a cuál cambiará Intro. El que está en uso es el último de la lista, así que con dos archivos `>` y luego Intro siempre pasa de uno a otro. Si hay más, baja con las flechas hasta el que quieras o escribe parte de su nombre.
+
+Después de cambiar vuelves al modo comandos con el archivo nuevo, listo para ejecutar algo. La elección se recuerda para el próximo arranque, salvo que esta ejecución se haya iniciado con `-c`.
 
 ## Importar otro archivo de comandos
 
@@ -431,6 +439,16 @@ La lista no cambia mientras la lees. Se vuelve a leer después de finalizar una 
 Se dejan fuera los programas sin los que el ordenador no puede funcionar, porque finalizar uno bloquea el equipo o cierra tu sesión: en Windows `csrss`, `lsass`, `services`, `smss`, `svchost`, `wininit`, `winlogon` y los procesos propios del sistema; en macOS `kernel_task`, `launchd`, `loginwindow` y `WindowServer`. También el propio Launchtype, que tiene un botón Salir.
 
 Para volver a comandos, pulsa la tecla punto (.).
+
+## Perfiles de Chrome
+
+Escribe `&` (y comercial) para ver los perfiles que tiene Google Chrome en este equipo, cada uno con la cuenta que tiene la sesión iniciada. Pulsa Intro en uno para cambiar a él. Chrome no se abre en ese momento: se abrirá con ese perfil la próxima vez que lo abra un comando, y vuelves al modo comandos, listo para ejecutar uno.
+
+El perfil en uso lleva la marca "actual" y sigue en uso hasta que elijas otro. La última fila, "El perfil que Chrome usó por última vez", vuelve a dejar que decida Chrome.
+
+La elección se aplica a los comandos que ejecutan `{{chrome}}`, o el Chrome instalado por su ruta completa. Un comando que ya lleva `--profile-directory` entre sus argumentos conserva su propio perfil. No se aplica a `{{browser}}`, porque esos enlaces los abre el sistema y no se le puede indicar un perfil, ni al Chrome que abras desde fuera de Launchtype.
+
+Para salir sin cambiar, pulsa la tecla punto (.).
 
 ## Capturas de pantalla
 
@@ -749,6 +767,7 @@ La aplicación tiene varios modos, cada uno accesible escribiendo un carácter e
 | Carácter | Modo | Descripción |
 |----------|------|-------------|
 | (por defecto) | Comandos | Ejecutar comandos y aplicaciones guardados |
+| `>` | Archivos de comandos | Cambiar a otro archivo de comandos |
 | `-` | Sustituciones | Copiar fragmentos de texto al portapapeles |
 | `?` | Portapapeles | Acceder al historial del portapapeles |
 | `,` | Steam | Lanzar juegos de Steam instalados |
@@ -757,6 +776,7 @@ La aplicación tiene varios modos, cada uno accesible escribiendo un carácter e
 | `@` | Aplicaciones | Lanzar cualquier programa instalado en este equipo |
 | `(` | Desinstalar aplicaciones | Desinstalar programas instalados, los más grandes primero, o por nombre, fecha de instalación o editor |
 | `<` | Administrador de tareas | Finalizar programas en ejecución, todas sus instancias a la vez, ordenados por memoria, CPU, nombre o instancias |
+| `&` | Perfiles de Chrome | Elegir el perfil con el que los comandos abren Chrome |
 | `'` | Capturas | Capturar, describir o recortar una ventana o la pantalla completa |
 | `[` | Temporizadores | Cuenta atrás de X minutos (una vez o repetitiva), o un cronómetro que suena cada cierto tiempo |
 | `]` | Alarmas | Se disparan a una hora del día (formato 24 horas) |

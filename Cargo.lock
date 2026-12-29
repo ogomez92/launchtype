@@ -2066,6 +2066,7 @@ dependencies = [
  "prism",
  "serde_json",
  "sys-locale",
+ "tempfile",
  "uuid",
  "wxdragon",
  "zeroize",

@@ -10,8 +10,10 @@
 
 use std::path::Path;
 
+use launchtype_core::chrome::with_profile;
+use launchtype_core::i18n::{format_args, tr, Arg};
 use launchtype_core::portable::{
-    arg_segments, expand, looks_like_url, resolve_target, Target, Vars,
+    arg_segments, expand, is_absolute_location, looks_like_url, resolve_target, Target, VarValue, Vars,
 };
 #[cfg(target_os = "macos")]
 use launchtype_core::portable::browser_for_executable;
@@ -22,12 +24,15 @@ use crate::sounds::SoundPlayer;
 #[error("{0}")]
 pub struct RunError(pub String);
 
+/// `chrome_profile` is the folder name of the profile Chrome should open in,
+/// or empty to leave that to Chrome (see [`crate::chrome::existing`]).
 pub fn run_command(
     path: &str,
     args: &str,
     run_as_admin: bool,
     sounds: &SoundPlayer,
     vars: &Vars,
+    chrome_profile: &str,
 ) -> Result<(), RunError> {
     let split_args: Vec<String> =
         arg_segments(args).iter().map(|arg| expand(arg, vars)).collect();
@@ -38,9 +43,21 @@ pub fn run_command(
         Target::DefaultOpener => open_with_default_handler(&split_args),
         Target::Path(resolved) => {
             let cwd = Path::new(&resolved).parent().map(|p| p.to_path_buf()).unwrap_or_default();
+            let split_args = if is_installed_chrome(&resolved, vars) {
+                with_profile(split_args, chrome_profile)
+            } else {
+                split_args
+            };
             launch(&resolved, &split_args, &cwd, run_as_admin)
         }
     }
+}
+
+/// Whether `path` is the Chrome whose profiles `&` mode lists: `{{chrome}}`, or
+/// the same program written out in full. A Canary or a portable copy is called
+/// `chrome.exe` too, but keeps profiles of its own.
+fn is_installed_chrome(path: &str, vars: &Vars) -> bool {
+    matches!(vars.get("chrome"), Some(VarValue::Path(chrome)) if chrome.eq_ignore_ascii_case(path))
 }
 
 /// Open the system terminal in `folder`: Windows Terminal on Windows,
@@ -138,6 +155,13 @@ fn open_with_default_handler(args: &[String]) -> Result<(), RunError> {
             "this command opens its first argument with the default application, but it has no arguments",
         )));
     };
+    // Asked first: the system answers for a missing file with a dialog of its
+    // own, or not at all.
+    if is_absolute_location(target) {
+        if let Some(problem) = path_problem(target, false, false).filter(|_| !Path::new(target).is_dir()) {
+            return Err(problem);
+        }
+    }
     open::that_detached(with_scheme(target)).map_err(|e| RunError(e.to_string()))
 }
 
@@ -169,8 +193,36 @@ fn launch(path: &str, args: &[String], cwd: &Path, run_as_admin: bool) -> Result
         // 740 = ERROR_ELEVATION_REQUIRED: the target demands elevation even
         // though the command is not flagged run_as_admin. Retry elevated.
         Err(e) if e.raw_os_error() == Some(740) => shell_execute_runas(path, args, cwd),
-        Err(e) => Err(RunError(e.to_string())),
+        Err(e) => Err(spawn_error(path, e)),
     }
+}
+
+/// Why a program did not start, in words. The system's own are "cannot find the
+/// path specified (os error 3)", which names nothing and leaves a stored
+/// `{{home}}\bin\x.exe` looking as if the variable was what failed.
+fn spawn_error(path: &str, error: std::io::Error) -> RunError {
+    // ERROR_BAD_EXE_FORMAT and ERROR_EXE_MACHINE_TYPE_MISMATCH: a document, or a
+    // program for another system.
+    let not_a_program = cfg!(windows) && matches!(error.raw_os_error(), Some(193 | 216));
+    let missing = error.kind() == std::io::ErrorKind::NotFound;
+    path_problem(path, missing, not_a_program).unwrap_or_else(|| RunError(error.to_string()))
+}
+
+/// What is wrong with `path` itself, if that is why it would not open.
+/// `missing` and `not_a_program` are what the system said about it.
+fn path_problem(path: &str, missing: bool, not_a_program: bool) -> Option<RunError> {
+    let location = Path::new(path);
+    // Only a full path can be looked up: a bare `notepad` is found on PATH.
+    let message = if missing || (is_absolute_location(path) && !location.exists()) {
+        tr("{path} does not exist on this computer. Edit the command to correct its path.")
+    } else if location.is_dir() {
+        tr("{path} is a folder, not a program. Edit the command to correct its path.")
+    } else if not_a_program {
+        tr("{path} is not a program this computer can run.")
+    } else {
+        return None;
+    };
+    Some(RunError(format_args(&message, &[("path", Arg::Str(path))])))
 }
 
 #[cfg(windows)]
@@ -208,7 +260,18 @@ fn shell_execute_runas(path: &str, args: &[String], cwd: &Path) -> Result<(), Ru
     if result.0 as usize > 32 {
         Ok(())
     } else {
-        Err(RunError(format!("ShellExecuteW failed (code {})", result.0 as usize)))
+        let code = result.0 as usize;
+        // 2 and 3: no such file, no such folder. 11: ERROR_BAD_FORMAT.
+        Err(path_problem(path, matches!(code, 2 | 3), code == 11).unwrap_or_else(|| {
+            RunError(match code {
+                // SE_ERR_ACCESSDENIED, which is also what saying No comes back as.
+                5 => format_args(
+                    &tr("{path} needs administrator rights and was not given them."),
+                    &[("path", Arg::Str(path))],
+                ),
+                _ => format!("ShellExecuteW failed (code {code})"),
+            })
+        }))
     }
 }
 
@@ -282,7 +345,7 @@ fn launch(path: &str, args: &[String], cwd: &Path, _run_as_admin: bool) -> Resul
         .current_dir(cwd)
         .spawn()
         .map(|_| ())
-        .map_err(|e| RunError(e.to_string()))
+        .map_err(|e| spawn_error(path, e))
 }
 
 #[cfg(target_os = "macos")]
@@ -306,6 +369,14 @@ fn open_app_bundle(bundle: &str, args: &[String], cwd: &Path) -> Result<(), RunE
         args.iter().partition(|arg| arg.starts_with('-'));
 
     let mut command = std::process::Command::new("/usr/bin/open");
+    // `open` drops everything behind `--args` when the app is already running,
+    // as Chrome usually is, and the profile with it. `-n` starts Chrome anyway;
+    // it hands the lot, address included, to the one that is running and exits.
+    if args.iter().any(|arg| arg.starts_with(launchtype_core::chrome::PROFILE_SWITCH)) {
+        command.arg("-n").arg("-a").arg(bundle).current_dir(cwd).arg("--args").args(flags);
+        command.args(documents.into_iter().map(|document| with_scheme(document)));
+        return open_result(command, bundle);
+    }
     command.arg("-a").arg(bundle).current_dir(cwd);
     for document in documents {
         // Only a browser may assume a bare `gmail.com` is a website. For any
@@ -320,7 +391,11 @@ fn open_app_bundle(bundle: &str, args: &[String], cwd: &Path) -> Result<(), RunE
     if !flags.is_empty() {
         command.arg("--args").args(flags);
     }
+    open_result(command, bundle)
+}
 
+#[cfg(target_os = "macos")]
+fn open_result(mut command: std::process::Command, bundle: &str) -> Result<(), RunError> {
     // `open` reports a failure to start the app in its exit status, not by
     // failing to spawn, so this waits rather than detaching. It returns as soon
     // as the app is launched, not when it exits.
@@ -334,7 +409,6 @@ fn open_app_bundle(bundle: &str, args: &[String], cwd: &Path) -> Result<(), RunE
 #[cfg(test)]
 mod tests {
     use super::*;
-    use launchtype_core::portable::VarValue;
 
     /// Split a command line the way a launched program does, by asking Windows
     /// itself. Asserting against a hand-written expected string would only
@@ -415,15 +489,52 @@ mod tests {
     #[test]
     fn spawns_a_simple_command() {
         let result =
-            run_command(r"C:\Windows\System32\cmd.exe", "/c, exit 0", false, &quiet_sounds(), &vars());
+            run_command(r"C:\Windows\System32\cmd.exe", "/c, exit 0", false, &quiet_sounds(), &vars(), "");
         assert!(result.is_ok(), "{result:?}");
     }
 
     #[cfg(windows)]
     #[test]
-    fn missing_executable_is_an_error() {
-        let result = run_command(r"C:\definitely\missing.exe", "", false, &quiet_sounds(), &vars());
-        assert!(result.is_err());
+    fn a_missing_program_is_named_in_full() {
+        let vars = Vars::new(
+            [("home".to_string(), VarValue::Path(r"C:\definitely".to_string()))],
+            true,
+            '\\',
+        );
+        let result = run_command(r"{{home}}\missing.exe", "", false, &quiet_sounds(), &vars, "");
+        assert_eq!(
+            result.unwrap_err().to_string(),
+            r"C:\definitely\missing.exe does not exist on this computer. Edit the command to correct its path."
+        );
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_path_that_is_not_a_program_says_what_it_is() {
+        let dir = tempfile::tempdir().unwrap();
+        let document = dir.path().join("notes.exe");
+        std::fs::write(&document, "not a program").unwrap();
+        let run = |path: &Path| {
+            run_command(&path.to_string_lossy(), "", false, &quiet_sounds(), &vars(), "")
+                .unwrap_err()
+                .to_string()
+        };
+        assert!(run(dir.path()).contains("is a folder, not a program"), "{}", run(dir.path()));
+        assert!(run(&document).contains("is not a program"), "{}", run(&document));
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_missing_document_is_reported_before_the_opener_sees_it() {
+        let result = run_command(
+            "{{browser}}",
+            r"C:\definitely\missing.pdf",
+            false,
+            &quiet_sounds(),
+            &vars(),
+            "",
+        );
+        assert!(result.unwrap_err().to_string().starts_with(r"C:\definitely\missing.pdf does not exist"));
     }
 
     /// A placeholder path must be resolved before spawning, not passed through.
@@ -435,15 +546,29 @@ mod tests {
             true,
             '\\',
         );
-        let result = run_command(r"{{shell}}\cmd.exe", "/c, exit 0", false, &quiet_sounds(), &vars);
+        let result = run_command(r"{{shell}}\cmd.exe", "/c, exit 0", false, &quiet_sounds(), &vars, "");
         assert!(result.is_ok(), "{result:?}");
+    }
+
+    /// The profile is Chrome's alone: another browser would take the switch for
+    /// an address, and a Canary would make a profile of that name.
+    #[test]
+    fn only_the_installed_chrome_takes_a_profile() {
+        let installed = r"C:\Program Files\Google\Chrome\Application\chrome.exe";
+        let vars =
+            Vars::new([("chrome".to_string(), VarValue::Path(installed.to_string()))], true, '\\');
+        assert!(is_installed_chrome(installed, &vars));
+        assert!(is_installed_chrome(&installed.to_lowercase(), &vars));
+        assert!(!is_installed_chrome(r"C:\Local\Google\Chrome SxS\Application\chrome.exe", &vars));
+        assert!(!is_installed_chrome(r"C:\Program Files\Mozilla Firefox\firefox.exe", &vars));
+        assert!(!is_installed_chrome(installed, &Vars::empty_for_host()));
     }
 
     /// `{{browser}}` with nothing to open is a broken command, not a silent
     /// no-op: the user needs to be told.
     #[test]
     fn the_default_opener_needs_something_to_open() {
-        let result = run_command("{{browser}}", "", false, &quiet_sounds(), &vars());
+        let result = run_command("{{browser}}", "", false, &quiet_sounds(), &vars(), "");
         assert!(result.is_err());
     }
 
@@ -498,7 +623,7 @@ mod tests {
         let vars = vars();
         eprintln!("{{{{firefox}}}} resolves to {:?}", resolve_target("{{firefox}}", &vars));
         let result =
-            run_command("{{firefox}}", "https://example.com/", false, &quiet_sounds(), &vars);
+            run_command("{{firefox}}", "https://example.com/", false, &quiet_sounds(), &vars, "");
         assert!(result.is_ok(), "{result:?}");
     }
 

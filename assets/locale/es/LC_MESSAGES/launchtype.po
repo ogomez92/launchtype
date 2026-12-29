@@ -126,13 +126,13 @@ msgstr "Contenidos:"
 #, fuzzy
 #| msgid "&OK"
 msgid "OK"
-msgstr "&OK"
+msgstr "OK"
 
 #: src/ui/add_snippet_dialog.py:30
 #, fuzzy
 #| msgid "&Cancel"
 msgid "Cancel"
-msgstr "&Cancelar"
+msgstr "Cancelar"
 
 #: src/ui/add_snippet_dialog.py:55
 msgid "Please enter a name and contents for the snippet."
@@ -223,8 +223,8 @@ msgid "Do you want to change the path for all of them?"
 msgstr "¿Quieres cambiarlas todas?"
 
 #: src/ui/command_edition_dialog.py:78
-msgid "Run as &administrator"
-msgstr "Ejecutar como &administrador"
+msgid "Run as ad&ministrator"
+msgstr "Ejecutar como ad&ministrador"
 
 #: src/ui/command_edition_dialog.py:136
 msgid "Choose a file"
@@ -271,20 +271,20 @@ msgid "Settings"
 msgstr "Ajustes"
 
 #: src/ui/settings_dialog.py
-msgid "Enable &sounds"
+msgid "Ena&ble sounds"
 msgstr "Habilitar &sonidos"
 
 #: src/ui/settings_dialog.py
-msgid "Start &minimized"
-msgstr "Arrancar &minimizado"
+msgid "Start minimi&zed"
+msgstr "Arrancar minimi&zado"
 
 #: src/ui/settings_dialog.py
 msgid "Start in s&nippets mode when invoked"
-msgstr "Arrancar en modo su&stituciones al invocar"
+msgstr "Arrancar &en modo sustituciones al invocar"
 
 #: src/ui/settings_dialog.py
-msgid "Steam &library path:"
-msgstr "Ruta de la &biblioteca de Steam:"
+msgid "Steam l&ibrary path:"
+msgstr "&Ruta de la biblioteca de Steam:"
 
 #: src/ui/settings_dialog.py
 msgid "Choose Steam library folder"
@@ -652,14 +652,14 @@ msgstr "Introduce una clave de la API de Claude de console.anthropic.com. Se gua
 
 #: crates/launchtype-app/src/dialogs.rs
 msgid "API &key:"
-msgstr "&Clave de API:"
+msgstr "C&lave de API:"
 
 #: crates/launchtype-app/src/dialogs.rs
 msgid "Please enter the API key."
 msgstr "Por favor, introduce la clave de API."
 
 #: crates/launchtype-app/src/dialogs.rs
-msgid "Cl&aude API key (realtime ca item):"
+msgid "Claude API key (&realtime ca item):"
 msgstr "Clave de la API de Cl&aude (elemento ca de datos en directo):"
 
 #: src/services/realtime_service.py
@@ -1009,8 +1009,8 @@ msgid "Claude Haiku (fastest, lightest)"
 msgstr "Claude Haiku (más rápido y ligero)"
 
 #: launchtype
-msgid "AI model for screenshot descriptions:"
-msgstr "Modelo de IA para las descripciones de capturas:"
+msgid "&AI model for screenshot descriptions:"
+msgstr "Modelo de &IA para las descripciones de capturas:"
 
 #: launchtype
 msgid "grab specific region of active window"
@@ -1117,8 +1117,8 @@ msgid "Co&mmands file:"
 msgstr "Archivo de co&mandos:"
 
 #: crates/launchtype-app/src
-msgid "B&rowse..."
-msgstr "E&xaminar..."
+msgid "Browse..."
+msgstr "Examinar..."
 
 #: crates/launchtype-app/src
 msgid "All files (*.*)|*.*"
@@ -1480,11 +1480,11 @@ msgstr "Ahora &no"
 
 #: crates/launchtype-app/src/dialogs.rs
 msgid "Ne&ver ask again"
-msgstr "No preguntar &nunca más"
+msgstr "No preguntar n&unca más"
 
 #: crates/launchtype-app/src/dialogs.rs
-msgid "Check for machine-s&pecific paths at startup"
-msgstr "Buscar rutas es&pecíficas de este equipo al iniciar"
+msgid "Check commands files for machine-s&pecific paths"
+msgstr "Buscar rutas es&pecíficas de este equipo en los archivos de comandos"
 
 #: crates/launchtype-app/src/dialogs.rs
 msgid "Enter your Notebrook server URL and access token. They are stored locally in settings.json."
@@ -2840,27 +2840,19 @@ msgstr "Modo rutas: deja esto vacío para buscar los programas en el PATH. Claud
 
 #: crates/launchtype-app/src/dialogs.rs
 msgid "&ffmpeg program or folder:"
-msgstr "Programa o carpeta de &ffmpeg:"
-
-#: crates/launchtype-app/src/dialogs.rs
-msgid "Br&owse..."
-msgstr "Exa&minar..."
+msgstr "Pro&grama o carpeta de ffmpeg:"
 
 #: crates/launchtype-app/src/dialogs.rs
 msgid "&Delete the original file after a verified conversion"
 msgstr "&Borrar el archivo original tras una conversión verificada"
 
 #: crates/launchtype-app/src/dialogs.rs
-msgid "&Whisper transcriber:"
+msgid "W&hisper transcriber:"
 msgstr "Transcriptor &Whisper:"
 
 #: crates/launchtype-app/src/dialogs.rs
-msgid "Brow&se..."
-msgstr "Examina&r..."
-
-#: crates/launchtype-app/src/dialogs.rs
-msgid "Whisper &model (a name, or a ggml file for whisper.cpp):"
-msgstr "&Modelo de Whisper (un nombre, o un archivo ggml para whisper.cpp):"
+msgid "Whisper model (a name, or a &ggml file for whisper.cpp):"
+msgstr "Modelo de Whisper (un &nombre, o un archivo ggml para whisper.cpp):"
 
 #: crates/launchtype-app/src/dialogs.rs
 msgid "Choose the ffmpeg program"
@@ -3419,7 +3411,7 @@ msgstr "Esta exportación está protegida con contraseña. Introduce la contrase
 
 #: crates/launchtype-app/src/dialogs.rs
 msgid "Export &password:"
-msgstr "&Contraseña de la exportación:"
+msgstr "Contra&seña de la exportación:"
 
 #: crates/launchtype-app/src/dialogs.rs
 msgid "Please enter the export password."
@@ -4030,7 +4022,7 @@ msgid "To list the games you own that are not installed, Launchtype asks Steam w
 msgstr "Para listar los juegos que tienes y no están instalados, Launchtype pregunta a Steam con una clave de la API web de Steam. Consíguela en la página que abre el botón de abajo, con la sesión de Steam iniciada; cuando pida un nombre de dominio, sirve cualquiera. La clave se guarda localmente en settings.json."
 
 #: crates/launchtype-app/src/dialogs.rs
-msgid "&Open the Steam key page"
+msgid "O&pen the Steam key page"
 msgstr "&Abrir la página de claves de Steam"
 
 #: crates/launchtype-app/src/dialogs.rs
@@ -4043,7 +4035,7 @@ msgstr "Por favor, introduce tu cuenta de Steam."
 
 #: crates/launchtype-app/src/dialogs.rs
 msgid "Steam Web API ke&y (not installed games):"
-msgstr "Clave de la API web de Steam (juegos no &instalados):"
+msgstr "Clave de la API web de Steam (&juegos no instalados):"
 
 #: crates/launchtype-app/src/dialogs.rs
 msgid "Steam a&ccount (empty for the one signed in to Steam):"
@@ -4352,3 +4344,67 @@ msgstr "No se pudo finalizar {name}"
 #: crates/launchtype-services/src/tasks.rs
 msgid "Launchtype needs administrator rights to end {name}."
 msgstr "Launchtype necesita permisos de administrador para finalizar {name}."
+
+#: crates/launchtype-app/src/controller.rs
+msgid "The profile Chrome used last"
+msgstr "El perfil que Chrome usó por última vez"
+
+#: crates/launchtype-app/src/shell.rs
+msgid "Commands will open Chrome in the profile it used last"
+msgstr "Los comandos abrirán Chrome con el perfil que usó por última vez"
+
+#: crates/launchtype-app/src/shell.rs
+msgid "Commands will open Chrome in the profile {name}"
+msgstr "Los comandos abrirán Chrome con el perfil {name}"
+
+#: crates/launchtype-app/src/shell.rs
+msgid "commands files mode"
+msgstr "modo de archivos de comandos"
+
+#: crates/launchtype-app/src/shell.rs
+msgid "{mode}, using {current}, press enter for {next}"
+msgstr "{mode}, en uso {current}, pulsa intro para {next}"
+
+#: crates/launchtype-app/src/shell.rs
+msgid "{mode}, {current} is the only one"
+msgstr "{mode}, {current} es el único"
+
+#: crates/launchtype-app/src/shell.rs
+msgid "Chrome profiles mode, press enter on a profile to switch to it"
+msgstr "modo de perfiles de Chrome, pulsa intro en un perfil para cambiar a él"
+
+#: crates/launchtype-app/src/shell.rs
+msgid "Chrome profiles mode, no Chrome profiles found on this computer"
+msgstr "modo de perfiles de Chrome, no se han encontrado perfiles de Chrome en este equipo"
+
+#: crates/launchtype-app/src/shell.rs
+msgid "Commands files"
+msgstr "Archivos de comandos"
+
+#: crates/launchtype-app/src/shell.rs
+msgid "Chrome profiles"
+msgstr "Perfiles de Chrome"
+
+#: crates/launchtype-services/src/runner.rs
+msgid "{path} does not exist on this computer. Edit the command to correct its path."
+msgstr "{path} no existe en este equipo. Edita el comando para corregir la ruta."
+
+#: crates/launchtype-services/src/runner.rs
+msgid "{path} is a folder, not a program. Edit the command to correct its path."
+msgstr "{path} es una carpeta, no un programa. Edita el comando para corregir la ruta."
+
+#: crates/launchtype-services/src/runner.rs
+msgid "{path} is not a program this computer can run."
+msgstr "{path} no es un programa que este equipo pueda ejecutar."
+
+#: crates/launchtype-services/src/runner.rs
+msgid "{path} needs administrator rights and was not given them."
+msgstr "{path} necesita permisos de administrador y no se le han concedido."
+
+#: crates/launchtype-app/src/shell.rs
+msgid "This could not be run: {reason}"
+msgstr "No se ha podido ejecutar: {reason}"
+
+#: crates/launchtype-app/src/shell.rs
+msgid "Oops..."
+msgstr "Vaya..."

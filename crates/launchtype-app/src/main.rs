@@ -252,13 +252,8 @@ fn main() {
 
         sounds_for_ui.play("logo");
 
-        // Surface any commands that fight over the same shortcut, once, at
-        // launch — only the first of each group would ever run otherwise.
-        shell::warn_shortcut_conflicts(&shell);
-
-        // Then offer to make machine-specific paths portable. Sequenced after
-        // the conflict warning so the two dialogs never overlap.
-        shell::check_portability(&shell);
+        // Shortcuts that clash, and paths that only work on one machine.
+        shell::check_commands_file(&shell);
     });
     if let Err(e) = main_result {
         eprintln!("launchtype failed to start: {e}");

@@ -95,6 +95,9 @@ pub struct Settings {
     /// Active commands file, relative to the app folder. Switchable from
     /// Settings; the `-c` command line flag overrides it for the current run.
     pub commands_file: String,
+    /// The Chrome profile commands open in, as the folder Chrome keeps it in
+    /// (`Profile 1`). Empty leaves it to Chrome. Chosen in `&` mode.
+    pub chrome_profile: String,
     /// SSH mode ($) target. The key is preferred over the password; when both
     /// are set the password is also tried as the key's passphrase.
     pub ssh_host: String,
@@ -102,8 +105,8 @@ pub struct Settings {
     pub ssh_user: String,
     pub ssh_key_path: String,
     pub ssh_password: String,
-    /// Whether to check for machine-specific paths at startup and offer to
-    /// replace them with placeholders. Turned off by "Never ask again".
+    /// Whether to check a commands file for machine-specific paths when it is
+    /// first used, and offer to replace them with placeholders. Turned off by "Never ask again".
     pub portability_check: bool,
     /// Minutes the encrypted vault (`*`) stays unlocked without being used
     /// before its key is wiped from memory. 0 additionally re-locks it the
@@ -152,6 +155,7 @@ impl Default for Settings {
             task_sort: TaskSort::default().key().to_string(),
             language: LANGUAGE_SYSTEM.to_string(),
             commands_file: DEFAULT_COMMANDS_FILE.to_string(),
+            chrome_profile: String::new(),
             ssh_host: String::new(),
             ssh_port: DEFAULT_SSH_PORT,
             ssh_user: String::new(),

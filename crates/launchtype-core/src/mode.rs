@@ -4,6 +4,8 @@
 pub enum UiMode {
     #[default]
     Commands,
+    /// The commands files next to the app, to switch to another with Enter.
+    CommandsFiles,
     Snippets,
     Clipboard,
     Steam,
@@ -23,6 +25,9 @@ pub enum UiMode {
     /// The programs running right now, most memory first by default, to end
     /// every instance of one with Enter (see [`crate::tasks`]).
     Tasks,
+    /// Google Chrome's profiles, to choose the one commands open Chrome in (see
+    /// [`crate::chrome`]).
+    ChromeProfiles,
     Screenshots,
     Timers,
     Alarms,
@@ -78,12 +83,14 @@ impl UiMode {
             UiMode::Snippets => '-',
             UiMode::Clipboard => '?',
             UiMode::Commands => '.',
+            UiMode::CommandsFiles => '>',
             UiMode::Steam => ',',
             UiMode::SteamNotInstalled => ';',
             UiMode::SteamUninstall => ')',
             UiMode::Apps => '@',
             UiMode::UninstallApps => '(',
             UiMode::Tasks => '<',
+            UiMode::ChromeProfiles => '&',
             UiMode::Screenshots => '\'',
             UiMode::Timers => '[',
             UiMode::Alarms => ']',
@@ -106,8 +113,9 @@ impl UiMode {
 
     /// Every user-selectable mode, in the order shown by the modes menu.
     /// Regions is excluded (no trigger).
-    pub const MENU_MODES: [UiMode; 25] = [
+    pub const MENU_MODES: [UiMode; 27] = [
         UiMode::Commands,
+        UiMode::CommandsFiles,
         UiMode::Snippets,
         UiMode::Clipboard,
         UiMode::Steam,
@@ -116,6 +124,7 @@ impl UiMode {
         UiMode::Apps,
         UiMode::UninstallApps,
         UiMode::Tasks,
+        UiMode::ChromeProfiles,
         UiMode::Screenshots,
         UiMode::Timers,
         UiMode::Alarms,
@@ -144,12 +153,14 @@ mod tests {
         assert_eq!(UiMode::from_trigger_char('-'), Some(UiMode::Snippets));
         assert_eq!(UiMode::from_trigger_char('?'), Some(UiMode::Clipboard));
         assert_eq!(UiMode::from_trigger_char('.'), Some(UiMode::Commands));
+        assert_eq!(UiMode::from_trigger_char('>'), Some(UiMode::CommandsFiles));
         assert_eq!(UiMode::from_trigger_char(','), Some(UiMode::Steam));
         assert_eq!(UiMode::from_trigger_char(';'), Some(UiMode::SteamNotInstalled));
         assert_eq!(UiMode::from_trigger_char(')'), Some(UiMode::SteamUninstall));
         assert_eq!(UiMode::from_trigger_char('@'), Some(UiMode::Apps));
         assert_eq!(UiMode::from_trigger_char('('), Some(UiMode::UninstallApps));
         assert_eq!(UiMode::from_trigger_char('<'), Some(UiMode::Tasks));
+        assert_eq!(UiMode::from_trigger_char('&'), Some(UiMode::ChromeProfiles));
         assert_eq!(UiMode::from_trigger_char('\''), Some(UiMode::Screenshots));
         assert_eq!(UiMode::from_trigger_char('['), Some(UiMode::Timers));
         assert_eq!(UiMode::from_trigger_char(']'), Some(UiMode::Alarms));
