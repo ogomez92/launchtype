@@ -1,5 +1,4 @@
-//! Claude Code and Codex subscription usage responses turned into spoken
-//! summaries. The current instant is injected so relative reset moments ("in
+//! Claude, Codex and ElevenLabs usage responses turned into spoken summaries. The current instant is injected so relative reset moments ("in
 //! 5 days") are testable; production callers pass `&chrono::Local::now()`.
 
 use chrono::{DateTime, Datelike, NaiveDate, NaiveDateTime, TimeZone, Utc};
@@ -29,6 +28,8 @@ pub const CODEX_TOKEN_URL: &str = "https://auth.openai.com/oauth/token";
 /// OpenAI's public OAuth client id for Codex, hardcoded in the Codex CLI.
 pub const CODEX_CLIENT_ID: &str = "app_EMoamEEZ73f0CkXaXp7hrann";
 pub const CODEX_USAGE_URL: &str = "https://chatgpt.com/backend-api/wham/usage";
+
+pub const ELEVENLABS_SUBSCRIPTION_URL: &str = "https://api.elevenlabs.io/v1/user/subscription";
 
 /// Turn an ISO reset timestamp into a localized *relative* phrase measured
 /// from `now` — "in 5 days", "in 3 hours 20 minutes" — or `None` if it is
@@ -504,6 +505,55 @@ where
     Ok(format_args(&tr("OpenAI usage: {parts}"), &[("parts", Arg::Str(&parts.join(", ")))]))
 }
 
+/// The spoken summary of an ElevenLabs subscription: the credits left, when
+/// they are renewed, and the plan. The API still calls credits characters.
+pub fn elevenlabs_credits_sentence<Tz>(body: &str, now: &DateTime<Tz>) -> Result<String, RealtimeError>
+where
+    Tz: TimeZone,
+{
+    let body = parse_json_body(body)?;
+    let number = |key: &str| body.get(key).and_then(python_float).ok_or(RealtimeError::NotUnderstood);
+    let used = number("character_count")?;
+    let limit = number("character_limit")?;
+
+    let mut parts = vec![format_args(
+        &tr("{remaining} of {limit} credits left"),
+        &[
+            ("remaining", Arg::Str(&format_number((limit - used).max(0.0), 0))),
+            ("limit", Arg::Str(&format_number(limit, 0))),
+        ],
+    )];
+    // Plans billed by usage go on past the limit.
+    if used > limit {
+        parts.push(format_args(
+            &tr("{count} over the limit"),
+            &[("count", Arg::Str(&format_number(used - limit, 0)))],
+        ));
+    }
+    if let Some(reset) = format_epoch_moment(body.get("next_character_count_reset_unix"), now) {
+        parts.push(format_args(&tr("credits reset {reset}"), &[("reset", Arg::Str(&reset))]));
+    }
+    if let Some(tier) = body.get("tier").and_then(Value::as_str).filter(|tier| !tier.is_empty()) {
+        parts.push(format_args(&tr("{plan} plan"), &[("plan", Arg::Str(&tier.replace('_', " ")))]));
+    }
+    Ok(format_args(&tr("ElevenLabs: {parts}"), &[("parts", Arg::Str(&parts.join(", ")))]))
+}
+
+/// What a 401 from ElevenLabs means. It also answers so to a good key whose
+/// owner has not let it read the account, which new keys may not by default.
+pub fn elevenlabs_unauthorized(body: &str) -> RealtimeError {
+    let restricted = parse_json_body(body).is_ok_and(|body| {
+        ["/detail/status", "/detail/code"]
+            .iter()
+            .any(|field| body.pointer(field).and_then(Value::as_str) == Some("missing_permissions"))
+    });
+    if restricted {
+        RealtimeError::ElevenLabsApiKeyRestricted
+    } else {
+        RealtimeError::ElevenLabsApiKeyInvalid
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -703,6 +753,54 @@ mod tests {
         let body: serde_json::Value = serde_json::from_str(&claude_api_probe_body()).unwrap();
         assert_eq!(body["model"], CLAUDE_API_PROBE_MODEL);
         assert_eq!(body["max_tokens"], 1);
+    }
+
+    #[test]
+    fn elevenlabs_credits_with_the_reset_and_the_plan() {
+        let now = now_at(7, 20, 12, 0);
+        let reset = now.timestamp() + 17 * 86_400 + 3 * 3600;
+        let body = json!({
+            "tier": "creator", "character_count": 38892, "character_limit": 121000,
+            "next_character_count_reset_unix": reset, "status": "active",
+        });
+        assert_eq!(
+            elevenlabs_credits_sentence(&body.to_string(), &now).unwrap(),
+            "ElevenLabs: 82108 of 121000 credits left, credits reset in 17 days 3 hours, creator plan"
+        );
+    }
+
+    #[test]
+    fn elevenlabs_credits_past_the_limit_and_without_a_reset() {
+        let body = json!({
+            "tier": "growing_business", "character_count": 10500, "character_limit": 10000,
+            "next_character_count_reset_unix": null,
+        });
+        assert_eq!(
+            elevenlabs_credits_sentence(&body.to_string(), &now_at(7, 20, 12, 0)).unwrap(),
+            "ElevenLabs: 0 of 10000 credits left, 500 over the limit, growing business plan"
+        );
+    }
+
+    #[test]
+    fn elevenlabs_credits_need_both_numbers() {
+        for body in ["nope", "{}", r#"{"character_count": 5}"#, r#"{"character_limit": 5}"#] {
+            assert_eq!(
+                elevenlabs_credits_sentence(body, &now_at(7, 20, 12, 0)),
+                Err(RealtimeError::NotUnderstood),
+                "for {body:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn elevenlabs_tells_a_restricted_key_from_a_wrong_one() {
+        let restricted = r#"{"detail": {"status": "missing_permissions", "message":
+            "The API key you used is missing the permission user_read to execute this operation."}}"#;
+        assert_eq!(elevenlabs_unauthorized(restricted), RealtimeError::ElevenLabsApiKeyRestricted);
+        let wrong = r#"{"detail": {"type": "authentication_error", "code": "unauthorized",
+            "message": "Invalid API key", "status": "invalid_api_key"}}"#;
+        assert_eq!(elevenlabs_unauthorized(wrong), RealtimeError::ElevenLabsApiKeyInvalid);
+        assert_eq!(elevenlabs_unauthorized(""), RealtimeError::ElevenLabsApiKeyInvalid);
     }
 
     #[test]

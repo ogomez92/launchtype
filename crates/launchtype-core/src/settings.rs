@@ -67,6 +67,9 @@ pub struct Settings {
     /// Realtime mode's `ca` item: the Claude API key whose spend and rate
     /// limits it reports. Local only, like the tokens above.
     pub claude_api_key: String,
+    /// Realtime mode's `11` item: the ElevenLabs API key whose credits it
+    /// reports. Local only, like the tokens above.
+    pub elevenlabs_api_key: String,
     /// `;` mode, the owned Steam games that are not installed: the Steam Web
     /// API key it asks Steam with. Local only, like the tokens above.
     pub steam_api_key: String,
@@ -146,6 +149,7 @@ impl Default for Settings {
             google_calendar_url: String::new(),
             google_calendar_token: String::new(),
             claude_api_key: String::new(),
+            elevenlabs_api_key: String::new(),
             steam_api_key: String::new(),
             steam_account: String::new(),
             date_format: DATE_FORMAT_US.to_string(),
@@ -188,6 +192,16 @@ impl Settings {
     /// True once Google Calendar mode has a script to talk to.
     pub fn google_calendar_configured(&self) -> bool {
         !self.google_calendar_url.trim().is_empty() && !self.google_calendar_token.is_empty()
+    }
+
+    /// Where the API key of a realtime item is kept, or `None` for the items
+    /// that need no key.
+    pub fn realtime_api_key_mut(&mut self, item: &str) -> Option<&mut String> {
+        match item {
+            "claude_api" => Some(&mut self.claude_api_key),
+            "elevenlabs" => Some(&mut self.elevenlabs_api_key),
+            _ => None,
+        }
     }
 
     /// Settings values that name a file or folder, and so break when the app
@@ -272,6 +286,16 @@ mod tests {
         let text = std::fs::read_to_string(&path).unwrap();
         assert!(!text.contains("mystery_key"));
         assert!(text.contains("\"enable_sounds\": false"));
+    }
+
+    #[test]
+    fn each_realtime_item_with_a_key_has_its_own() {
+        let mut settings = Settings::default();
+        *settings.realtime_api_key_mut("elevenlabs").unwrap() = "eleven".into();
+        *settings.realtime_api_key_mut("claude_api").unwrap() = "claude".into();
+        assert_eq!(settings.elevenlabs_api_key, "eleven");
+        assert_eq!(settings.claude_api_key, "claude");
+        assert!(settings.realtime_api_key_mut("bitcoin").is_none());
     }
 
     #[test]

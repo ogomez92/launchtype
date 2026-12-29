@@ -1122,11 +1122,14 @@ pub fn settings_dialog(
         labeled_password_row(&dialog, &sizer, &tr("SSH pass&word (or key passphrase):"));
     ssh_password_entry.set_value(&settings.settings.ssh_password);
 
-    // Realtime mode's `ca` item asks for this the first time it is used; here
-    // is where a key is swapped for another one.
+    // Realtime mode's `ca` and `11` items ask for these the first time they are
+    // used; here is where a key is swapped for another one.
     let claude_api_key_entry =
         labeled_password_row(&dialog, &sizer, &tr("Claude API key (&realtime ca item):"));
     claude_api_key_entry.set_value(&settings.settings.claude_api_key);
+    let elevenlabs_api_key_entry =
+        labeled_password_row(&dialog, &sizer, &tr("ElevenLabs API key (realtime &11 item):"));
+    elevenlabs_api_key_entry.set_value(&settings.settings.elevenlabs_api_key);
 
     // `;` mode asks for the key the first time too. The account is only asked
     // for there when it cannot be read off Steam, so this is where to point
@@ -1258,6 +1261,8 @@ pub fn settings_dialog(
     settings.settings.ssh_key_path = ssh_key_entry.get_value().trim().to_string();
     settings.settings.ssh_password = ssh_password_entry.get_value();
     settings.settings.claude_api_key = claude_api_key_entry.get_value().trim().to_string();
+    settings.settings.elevenlabs_api_key =
+        elevenlabs_api_key_entry.get_value().trim().to_string();
     settings.settings.steam_api_key = steam_api_key_entry.get_value().trim().to_string();
     settings.settings.steam_account = steam_account_entry.get_value().trim().to_string();
     let _ = settings.save();
@@ -2481,18 +2486,29 @@ pub fn steam_api_key_dialog(
     ))
 }
 
-/// Prompt for Notebrook credentials; returns Some((url, token)) on OK.
-/// Ask for the Claude API key the realtime `ca` item reports on. `None` when
-/// cancelled; the key is otherwise non-empty and trimmed.
-pub fn claude_api_key_dialog(parent: &Frame) -> Option<String> {
-    let dialog = Dialog::builder(parent, &tr("Claude API key")).build();
+/// Ask for the API key a realtime item (`claude_api` or `elevenlabs`) reports
+/// on. `None` when cancelled; the key is otherwise non-empty and trimmed.
+pub fn realtime_api_key_dialog(parent: &Frame, item: &str) -> Option<String> {
+    let (title, explanation) = if item == "elevenlabs" {
+        (
+            tr("ElevenLabs API key"),
+            tr(
+                "Enter an ElevenLabs API key from elevenlabs.io. It is stored locally in settings.json. \
+                 If the key is restricted, it needs access to User to read your credits.",
+            ),
+        )
+    } else {
+        (
+            tr("Claude API key"),
+            tr(
+                "Enter a Claude API key from console.anthropic.com. It is stored locally in settings.json. \
+                 A regular key reports its rate limits; an Admin key reports this month's spend.",
+            ),
+        )
+    };
+    let dialog = Dialog::builder(parent, &title).build();
     let sizer = BoxSizer::builder(Orientation::Vertical).build();
-    let help = StaticText::builder(&dialog)
-        .with_label(&tr(
-            "Enter a Claude API key from console.anthropic.com. It is stored locally in settings.json. \
-             A regular key reports its rate limits; an Admin key reports this month's spend.",
-        ))
-        .build();
+    let help = StaticText::builder(&dialog).with_label(&explanation).build();
     sizer.add(&help, 0, SizerFlag::All, 5);
     let key_entry = labeled_password_row(&dialog, &sizer, &tr("API &key:"));
     let (ok, cancel) = ok_cancel_row(&dialog, &sizer);
@@ -2517,6 +2533,7 @@ pub fn claude_api_key_dialog(parent: &Frame) -> Option<String> {
     Some(key_entry.get_value().trim().to_string())
 }
 
+/// Prompt for Notebrook credentials; returns Some((url, token)) on OK.
 pub fn notebrook_credentials_dialog(
     parent: &Frame,
     current_url: &str,

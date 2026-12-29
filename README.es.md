@@ -581,11 +581,13 @@ El modo de datos en tiempo real se abre escribiendo `+` (signo más) en la caja.
 - `bbc`: titulares internacionales de la BBC
 - `cc`: tu uso de la suscripción de Claude (límites de sesión y semanales, leídos de la sesión local de Claude Code — no hace falta clave de API)
 - `ca`: el gasto y los límites de tu clave de la API de Claude (ver [Uso de la API de Claude](#uso-de-la-api-de-claude) más abajo)
+- `co`: tus límites de uso de OpenAI Codex (leídos de la sesión local de la CLI de Codex — no hace falta clave de API)
+- `11`: los créditos que quedan en tu cuenta de ElevenLabs (ver [Créditos de ElevenLabs](#créditos-de-elevenlabs) más abajo)
 - `t`: las temperaturas, velocidades de ventilador y GPU de tu ordenador (ver [Temperaturas del ordenador](#temperaturas-del-ordenador) más abajo)
 
 Pulsa Intro (o Alt+R) sobre un elemento: la aplicación anuncia "Obteniendo..." y a continuación lee el valor en directo por el lector de pantalla en cuanto llega. La ventana permanece abierta para que puedas consultar varios valores seguidos. Si una consulta falla (sin red, servicio caído), se anuncia el motivo.
 
-Todas las fuentes en línea son gratuitas y no requieren clave de API ni cuenta, salvo `ca`, que trata precisamente de una clave de API.
+Todas las fuentes en línea son gratuitas y no requieren clave de API ni cuenta, salvo `ca` y `11`, que informan de una cuenta tuya y piden su clave de API.
 
 Para volver a comandos, pulsa la tecla punto (.).
 
@@ -597,6 +599,12 @@ El elemento `ca` es para quien paga la API de Claude por tokens en lugar de (o a
 - Una clave de administrador (`sk-ant-admin...`, creada por un administrador de la organización en la consola) puede leer el informe de costes de la organización, así que oyes el gasto de este mes y la parte de hoy: *"API de Claude: 12,85 dólares gastados este mes, 0,5 hoy"*. Las claves de administrador no pueden enviar mensajes, así que no hay límites de peticiones que leer.
 
 El saldo de crédito prepagado restante no lo expone la API en absoluto; la página de facturación de la consola es el único sitio donde verlo. Una clave rechazada por ambos extremos se olvida, de modo que la siguiente consulta pide una nueva.
+
+### Créditos de ElevenLabs
+
+El elemento `11` te dice cuántos créditos quedan en tu cuenta de ElevenLabs, cuándo se renuevan y qué plan tienes: *"ElevenLabs: quedan 82108 de 121000 créditos, los créditos se renuevan en 17 días 3 horas, plan creator"*. Consultarlo no gasta créditos.
+
+La primera vez que lo usas, un diálogo pide una clave de la API de ElevenLabs de elevenlabs.io; se guarda localmente en `settings.json` y se puede cambiar después en Ajustes. Si la clave está restringida, necesita acceso a "User"; si no lo tiene, Launchtype lo dice y conserva la clave, así que basta con editarla en elevenlabs.io y volver a probar. Una clave que ElevenLabs rechaza se olvida, de modo que la siguiente consulta pide una nueva.
 
 ### Temperaturas del ordenador
 

@@ -581,11 +581,13 @@ Realtime data mode can be accessed by pressing `+` (plus) in the input field. It
 - `bbc`: top world headlines from the BBC
 - `cc`: your Claude subscription usage (session and weekly limits, read via Claude Code's local login — no API key needed)
 - `ca`: your Claude API key's spend and rate limits (see [Claude API usage](#claude-api-usage) below)
+- `co`: your OpenAI Codex usage limits (read via the Codex CLI's local login — no API key needed)
+- `11`: the credits left in your ElevenLabs account (see [ElevenLabs credits](#elevenlabs-credits) below)
 - `t`: your computer's temperatures, fan speeds and GPU (see [Computer temperatures](#computer-temperatures) below)
 
 Press Enter (or Alt+R) on an item: the app announces "Fetching..." and then speaks the live value through your screen reader as soon as it arrives. The window stays open so you can query several values in a row. If a lookup fails (no network, service down), the reason is announced instead.
 
-All the online sources are free and require no API key or account, except `ca`, which is about an API key by definition.
+All the online sources are free and require no API key or account, except `ca` and `11`, which report on an account of yours and ask for its API key.
 
 To go back to commands mode, press the period key (.).
 
@@ -597,6 +599,12 @@ The `ca` item is for people who pay for the Claude API by the token rather than 
 - An Admin key (`sk-ant-admin...`, created by an organization admin in the Console) can read the organization's cost report instead, so you hear this month's spend and today's share: *"Claude API: 12.85 dollars spent this month, 0.5 today"*. Admin keys cannot send messages, so there are no rate limits to report.
 
 The remaining prepaid credit balance is not exposed by the API at all; the Console's billing page is the only place to see it. A key rejected by both endpoints is forgotten, so the next query asks for a new one.
+
+### ElevenLabs credits
+
+The `11` item tells you how many credits your ElevenLabs account has left, when they are renewed and which plan you are on: *"ElevenLabs: 82108 of 121000 credits left, credits reset in 17 days 3 hours, creator plan"*. Checking uses no credits.
+
+The first time you use it, a dialog asks for an ElevenLabs API key from elevenlabs.io; it is stored locally in `settings.json` and can be changed later in Settings. If the key is restricted, it needs access to "User"; without it, Launchtype says so and keeps the key, so you only have to edit the key on elevenlabs.io and try again. A key that ElevenLabs rejects is forgotten, so the next query asks for a new one.
 
 ### Computer temperatures
 

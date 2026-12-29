@@ -662,6 +662,50 @@ msgstr "Por favor, introduce la clave de API."
 msgid "Claude API key (&realtime ca item):"
 msgstr "Clave de la API de Cl&aude (elemento ca de datos en directo):"
 
+#: crates/launchtype-core/src/realtime/mod.rs
+msgid "elevenlabs credits left"
+msgstr "créditos restantes de elevenlabs"
+
+#: crates/launchtype-core/src/realtime/mod.rs
+msgid "No ElevenLabs API key configured."
+msgstr "No hay ninguna clave de la API de ElevenLabs configurada."
+
+#: crates/launchtype-core/src/realtime/mod.rs
+msgid "The ElevenLabs API key was rejected, enter it again."
+msgstr "La clave de la API de ElevenLabs ha sido rechazada, introdúcela de nuevo."
+
+#: crates/launchtype-core/src/realtime/mod.rs
+msgid "The ElevenLabs API key is not allowed to read the account. Edit it on elevenlabs.io and give it access to User."
+msgstr "La clave de la API de ElevenLabs no tiene permiso para leer la cuenta. Edítala en elevenlabs.io y dale acceso a User."
+
+#: crates/launchtype-core/src/realtime/usage.rs
+msgid "{remaining} of {limit} credits left"
+msgstr "quedan {remaining} de {limit} créditos"
+
+#: crates/launchtype-core/src/realtime/usage.rs
+msgid "{count} over the limit"
+msgstr "{count} por encima del límite"
+
+#: crates/launchtype-core/src/realtime/usage.rs
+msgid "credits reset {reset}"
+msgstr "los créditos se renuevan {reset}"
+
+#: crates/launchtype-core/src/realtime/usage.rs
+msgid "ElevenLabs: {parts}"
+msgstr "ElevenLabs: {parts}"
+
+#: crates/launchtype-app/src/dialogs.rs
+msgid "ElevenLabs API key"
+msgstr "Clave de la API de ElevenLabs"
+
+#: crates/launchtype-app/src/dialogs.rs
+msgid "Enter an ElevenLabs API key from elevenlabs.io. It is stored locally in settings.json. If the key is restricted, it needs access to User to read your credits."
+msgstr "Introduce una clave de la API de ElevenLabs de elevenlabs.io. Se guarda localmente en settings.json. Si la clave está restringida, necesita acceso a User para leer tus créditos."
+
+#: crates/launchtype-app/src/dialogs.rs
+msgid "ElevenLabs API key (realtime &11 item):"
+msgstr "Clave de la API de ElevenLabs (elemento &11 de datos en directo):"
+
 #: src/services/realtime_service.py
 msgid "openai codex usage limits"
 msgstr "límites de uso de openai codex"

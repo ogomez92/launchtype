@@ -25,8 +25,9 @@ use launchtype_core::realtime::temperatures::{
 use launchtype_core::realtime::temperatures::{parse_windows_sensors, SENSORS_POWERSHELL};
 use launchtype_core::realtime::usage::{
     claude_api_cost_url, claude_api_probe_body, claude_api_sentence, claude_usage_sentence,
-    openai_usage_sentence, parse_cost_report, parse_rate_limit_headers, CLAUDE_API_MESSAGES_URL,
-    CLAUDE_API_VERSION, CLAUDE_OAUTH_BETA, CLAUDE_USAGE_URL, CODEX_USAGE_URL,
+    elevenlabs_credits_sentence, elevenlabs_unauthorized, openai_usage_sentence, parse_cost_report,
+    parse_rate_limit_headers, CLAUDE_API_MESSAGES_URL, CLAUDE_API_VERSION, CLAUDE_OAUTH_BETA,
+    CLAUDE_USAGE_URL, CODEX_USAGE_URL, ELEVENLABS_SUBSCRIPTION_URL,
 };
 use launchtype_core::realtime::weather::{
     open_meteo_url, parse_location, weather_sentence, IPINFO_URL,
@@ -69,9 +70,9 @@ fn http_get_with_timeout(
 }
 
 /// Fetch the realtime value for `key` and return a speakable sentence.
-/// `claude_api_key` is only read by the `claude_api` item; the others take it
-/// as given and ignore it.
-pub fn fetch_value(key: &str, claude_api_key: &str) -> Result<String, RealtimeError> {
+/// `api_key` is the item's own, for the ones that need one (see
+/// `Settings::realtime_api_key_mut`); the others ignore it.
+pub fn fetch_value(key: &str, api_key: &str) -> Result<String, RealtimeError> {
     let history = HistoryStore::new(HISTORY_FILE);
     match key {
         "bitcoin" => {
@@ -109,8 +110,9 @@ pub fn fetch_value(key: &str, claude_api_key: &str) -> Result<String, RealtimeEr
         "vilaweb" => rss_headline_sentence(&http_get(VILAWEB.url, &[])?, VILAWEB.name),
         "bbc" => rss_headline_sentence(&http_get(BBC.url, &[])?, BBC.name),
         "claude" => fetch_claude_usage(),
-        "claude_api" => fetch_claude_api_usage(claude_api_key),
+        "claude_api" => fetch_claude_api_usage(api_key),
         "openai" => fetch_openai_usage(),
+        "elevenlabs" => fetch_elevenlabs_credits(api_key),
         "temperatures" => fetch_temperatures(),
         _ => Err(RealtimeError::UnknownItem),
     }
@@ -200,6 +202,27 @@ fn fetch_claude_api_usage(api_key: &str) -> Result<String, RealtimeError> {
         return Err(RealtimeError::ClaudeApiKeyInvalid);
     }
     claude_api_sentence(limits.as_ref(), cost.as_ref(), &now)
+}
+
+fn fetch_elevenlabs_credits(api_key: &str) -> Result<String, RealtimeError> {
+    let api_key = api_key.trim();
+    if api_key.is_empty() {
+        return Err(RealtimeError::ElevenLabsApiKeyMissing);
+    }
+    let agent = ureq::AgentBuilder::new().timeout(Duration::from_secs(TIMEOUT_SECONDS)).build();
+    let request =
+        agent.get(ELEVENLABS_SUBSCRIPTION_URL).set("User-Agent", USER_AGENT).set("xi-api-key", api_key);
+    match request.call() {
+        Ok(response) => {
+            let body = response.into_string().map_err(|e| RealtimeError::Unexpected(e.to_string()))?;
+            elevenlabs_credits_sentence(&body, &Local::now())
+        }
+        Err(ureq::Error::Status(401, response)) => {
+            Err(elevenlabs_unauthorized(&response.into_string().unwrap_or_default()))
+        }
+        Err(ureq::Error::Status(code, _)) => Err(RealtimeError::HttpStatus(code)),
+        Err(ureq::Error::Transport(t)) => Err(RealtimeError::Network(t.to_string())),
+    }
 }
 
 fn fetch_openai_usage() -> Result<String, RealtimeError> {
@@ -345,6 +368,32 @@ mod tests {
     #[test]
     fn claude_api_without_a_key_asks_for_one() {
         assert_eq!(fetch_value("claude_api", "  "), Err(RealtimeError::ClaudeApiKeyMissing));
+    }
+
+    #[test]
+    fn elevenlabs_without_a_key_asks_for_one() {
+        assert_eq!(fetch_value("elevenlabs", "  "), Err(RealtimeError::ElevenLabsApiKeyMissing));
+    }
+
+    /// Live: asks about the key in `ELEVENLABS_API_KEY_UNDER_TEST`.
+    #[test]
+    #[ignore]
+    fn elevenlabs_key_reports_credits() {
+        let key =
+            std::env::var("ELEVENLABS_API_KEY_UNDER_TEST").expect("ELEVENLABS_API_KEY_UNDER_TEST");
+        let sentence = fetch_value("elevenlabs", &key).expect("elevenlabs credits");
+        println!("{sentence}");
+        assert!(sentence.starts_with("ElevenLabs: "));
+    }
+
+    /// Live: a key ElevenLabs does not know is told apart from other failures.
+    #[test]
+    #[ignore]
+    fn elevenlabs_rejects_a_wrong_key() {
+        assert_eq!(
+            fetch_value("elevenlabs", "not-a-key"),
+            Err(RealtimeError::ElevenLabsApiKeyInvalid)
+        );
     }
 
     /// Live: the CLI renews the session and the token on disk is still usable.

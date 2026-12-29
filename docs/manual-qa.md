@@ -156,6 +156,8 @@ behavioral reference: when in doubt, compare side by side on the same data.
       dialog before "Fetching"; Cancel does nothing; a saved key is reused
       next time and shows masked in Settings; a bad key is announced as
       rejected and forgotten
+- [ ] Realtime `11`: the same with the ElevenLabs API key dialog; a key without
+      access to User is announced as such and kept
 - [ ] Stats: total + most/least used lines, spoken in full (no 40-char clip)
 - [ ] Emoji: `:` lists smileys first; "red heart" then Enter copies ❤️ with the
       "copy" sound and hides the window; paste it somewhere to confirm the

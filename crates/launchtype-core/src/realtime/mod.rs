@@ -46,6 +46,12 @@ pub enum RealtimeError {
     ClaudeApiKeyMissing,
     #[error("{}", tr("The Claude API key was rejected, enter it again."))]
     ClaudeApiKeyInvalid,
+    #[error("{}", tr("No ElevenLabs API key configured."))]
+    ElevenLabsApiKeyMissing,
+    #[error("{}", tr("The ElevenLabs API key was rejected, enter it again."))]
+    ElevenLabsApiKeyInvalid,
+    #[error("{}", tr("The ElevenLabs API key is not allowed to read the account. Edit it on elevenlabs.io and give it access to User."))]
+    ElevenLabsApiKeyRestricted,
     #[error("{}", tr("Codex credentials not found, log in to the Codex CLI first."))]
     CodexCredentialsMissing,
     #[error("{}", tr("Codex session expired, run Codex to log in again."))]
@@ -62,6 +68,13 @@ impl RealtimeError {
             RealtimeError::HttpStatus(code) => Some(*code),
             _ => None,
         }
+    }
+
+    /// Whether the stored API key is no good, so that keeping it would only
+    /// fail the same way next time. A restricted key is not one of these: it
+    /// works as it is once its owner has given it the permission.
+    pub fn is_rejected_api_key(&self) -> bool {
+        matches!(self, RealtimeError::ClaudeApiKeyInvalid | RealtimeError::ElevenLabsApiKeyInvalid)
     }
 
     /// The localized user-facing message (what the Python exception carries).
@@ -86,7 +99,7 @@ pub struct RealtimeItem {
 
 /// The list of realtime data items for the UI, in Python's order.
 pub fn realtime_items() -> Vec<RealtimeItem> {
-    let definitions: [(&'static str, String, &'static str); 15] = [
+    let definitions: [(&'static str, String, &'static str); 16] = [
         ("bitcoin", tr("bitcoin price in euros"), "btc"),
         ("ethereum", tr("ethereum price in euros"), "eth"),
         ("eur_usd", tr("1000 euros in us dollars"), "usd"),
@@ -101,6 +114,7 @@ pub fn realtime_items() -> Vec<RealtimeItem> {
         ("claude", tr("claude usage limits"), "cc"),
         ("claude_api", tr("claude api spend and rate limits"), "ca"),
         ("openai", tr("openai codex usage limits"), "co"),
+        ("elevenlabs", tr("elevenlabs credits left"), "11"),
         ("temperatures", tr("computer temperatures, fans and gpu"), "t"),
     ];
     definitions
@@ -165,6 +179,19 @@ mod tests {
             "The Claude API key was rejected, enter it again."
         );
         assert_eq!(
+            RealtimeError::ElevenLabsApiKeyMissing.to_string(),
+            "No ElevenLabs API key configured."
+        );
+        assert_eq!(
+            RealtimeError::ElevenLabsApiKeyInvalid.to_string(),
+            "The ElevenLabs API key was rejected, enter it again."
+        );
+        assert_eq!(
+            RealtimeError::ElevenLabsApiKeyRestricted.to_string(),
+            "The ElevenLabs API key is not allowed to read the account. \
+             Edit it on elevenlabs.io and give it access to User."
+        );
+        assert_eq!(
             RealtimeError::CodexCredentialsMissing.to_string(),
             "Codex credentials not found, log in to the Codex CLI first."
         );
@@ -185,9 +212,17 @@ mod tests {
     }
 
     #[test]
+    fn only_a_rejected_api_key_is_forgotten() {
+        assert!(RealtimeError::ClaudeApiKeyInvalid.is_rejected_api_key());
+        assert!(RealtimeError::ElevenLabsApiKeyInvalid.is_rejected_api_key());
+        assert!(!RealtimeError::ElevenLabsApiKeyRestricted.is_rejected_api_key());
+        assert!(!RealtimeError::HttpStatus(401).is_rejected_api_key());
+    }
+
+    #[test]
     fn items_match_python_definitions() {
         let items = realtime_items();
-        assert_eq!(items.len(), 15);
+        assert_eq!(items.len(), 16);
         assert_eq!(items[0].key, "bitcoin");
         assert_eq!(items[0].name, "bitcoin price in euros");
         assert_eq!(items[0].shortcut, "btc");
@@ -197,8 +232,10 @@ mod tests {
         assert_eq!(items[6].shortcut, "w");
         assert_eq!(items[12].key, "claude_api");
         assert_eq!(items[12].shortcut, "ca");
-        assert_eq!(items[14].key, "temperatures");
-        assert_eq!(items[14].name, "computer temperatures, fans and gpu");
+        assert_eq!(items[14].key, "elevenlabs");
+        assert_eq!(items[14].shortcut, "11");
+        assert_eq!(items[15].key, "temperatures");
+        assert_eq!(items[15].name, "computer temperatures, fans and gpu");
         assert!(items.iter().all(|item| item.id == item.key));
     }
 }
