@@ -106,7 +106,7 @@ jobs:
             launchtype-macos.zip
           tag_name: ${{ github.ref_name }}
           body: |
-            This is a new release of LaunchType. For the user manual see https://www.oriolgomez.com/software/
+            This is a new release of LaunchType. User manual: [English](https://github.com/${{ github.repository }}/blob/${{ github.ref_name }}/README.md) | [Español](https://github.com/${{ github.repository }}/blob/${{ github.ref_name }}/README.es.md).
 
             - `launchtype-windows-x64.zip` — portable folder for Windows on x64.
             - `launchtype-macos.zip` — `Launchtype.app`, ad-hoc signed. macOS will
