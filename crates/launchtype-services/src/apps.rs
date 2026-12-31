@@ -67,7 +67,7 @@ pub fn launch(target: &AppTarget) -> Result<(), LaunchError> {
 /// The program file behind an app, when the OS knows of one.
 ///
 /// Resolved on demand rather than during the scan: reading the property for
-/// every one of a few hundred apps adds ~70ms to entering the mode, and the
+/// every one of a few hundred apps adds ~70ms to every scan, and the
 /// answer is wanted for the one row somebody asked about, which costs a
 /// millisecond or two.
 ///

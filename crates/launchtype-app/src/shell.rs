@@ -1108,11 +1108,10 @@ fn apply_mode_switch(s: &mut Shell, new_mode: UiMode) -> ModeEntry {
         UiMode::Variables => s.controller.reload_variables(),
         UiMode::Steam => s.controller.rescan_steam(),
         UiMode::SteamUninstall => s.controller.rescan_steam_uninstall(),
-        // Rescanned on every entry, like Steam: programs get installed while
-        // the launcher sits in the tray, and a stale list is a mode that
-        // cannot reach the app you installed this morning. The walk runs
-        // while the announcement above is still being spoken.
-        UiMode::Apps => s.controller.rescan_apps(),
+        // The list from last time goes up now. Programs get installed while
+        // the launcher sits in the tray, so it is checked on every entry, and
+        // redrawn if there turns out to be something new.
+        UiMode::Apps => crate::app_flows::refresh(&s.controller),
         UiMode::Tasks => s.controller.rescan_tasks(),
         UiMode::AudioInputs => s.controller.rescan_audio_devices(Direction::Input),
         UiMode::AudioOutputs => s.controller.rescan_audio_devices(Direction::Output),

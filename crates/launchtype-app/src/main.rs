@@ -3,6 +3,7 @@
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
 mod ai_flows;
+mod app_flows;
 mod calendar_flows;
 mod check_flows;
 mod controller;
@@ -214,6 +215,8 @@ fn main() {
             ));
             s.vault_locker = Some(VaultLocker::start(vault.clone(), Arc::new(SystemClock)));
         }
+
+        app_flows::refresh(&shell.borrow().controller);
 
         shell::start_timer_list_clock(&shell);
 

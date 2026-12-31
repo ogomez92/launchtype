@@ -98,8 +98,14 @@ behavioral reference: when in doubt, compare side by side on the same data.
 - [ ] Applications: on a Spanish system `administracion` finds "Administración
       de equipos" without the accent, and accented names sort next to their
       neighbours rather than after "z"
+- [ ] Applications: `@` shows its list at once, with no pause before the rows,
+      including on the first visit after starting
 - [ ] Applications: install something, then re-enter `@` without restarting —
-      the new program is in the list
+      the new program is in the list within half a second. Typing its name
+      straight after `@` finds it too, reading the result out again if the
+      first answer was given without it
+- [ ] Applications: entering `@` with nothing newly installed, and typing right
+      away, reads each result out once
 - [ ] Applications: no Steam game shows up in `@` at all — they belong to `,`
       (Windows puts a Start Menu shortcut next to every installed game). The
       Steam client itself is still there

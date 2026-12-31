@@ -9,7 +9,7 @@ use launchtype_core::alarms::AlarmEngine;
 use launchtype_core::calendar::{self, Event, DAYS_AHEAD};
 use launchtype_core::check::Checked;
 use launchtype_core::chrome::Profile;
-use launchtype_core::apps::{without_steam, App, AppTarget};
+use launchtype_core::apps::{without_steam, AppTarget};
 use launchtype_core::clipboard_history::ClipboardHistory;
 use launchtype_core::clock::{Clock, SystemClock};
 use launchtype_core::emoji;
@@ -25,6 +25,7 @@ use launchtype_core::uninstall::{sort_programs, InstalledProgram, UninstallSort,
 use launchtype_core::units;
 use launchtype_core::vault::{EntryInfo, EntryKind, VaultSession};
 use launchtype_services::apps::scan_apps;
+use launchtype_services::apps_cache::AppsCache;
 use launchtype_services::audio_devices::{self, Direction};
 use launchtype_core::placeholders::Placeholders;
 use launchtype_services::snippets::{load_snippets, Snippet};
@@ -284,10 +285,10 @@ pub struct ModeController {
     /// Read on entering `&`.
     pub chrome_profiles: Vec<Profile>,
     chrome_profile: String,
-    /// Everything the OS says is installed. Refreshed on entering `@` and held
-    /// for the keystrokes that follow — the scan costs a few hundred
-    /// milliseconds, which is fine once per visit and not once per letter.
-    apps: Vec<App>,
+    /// Everything the OS says is installed, less the Steam games `,` mode owns.
+    /// Held between visits, and checked in the background on each one (see
+    /// [`crate::app_flows`]).
+    pub apps: AppsCache,
     /// The shortcuts the user has given some of those apps.
     pub app_shortcuts: AppShortcutsStore,
     pub sounds: Arc<SoundPlayer>,
@@ -346,7 +347,7 @@ impl ModeController {
             other_commands_files: Vec::new(),
             chrome_profiles: Vec::new(),
             chrome_profile: String::new(),
-            apps: Vec::new(),
+            apps: AppsCache::new(|| without_steam(scan_apps())),
             app_shortcuts,
             sounds,
             clock: Arc::new(SystemClock),
@@ -444,11 +445,6 @@ impl ModeController {
     pub fn rescan_chrome_profiles(&mut self, chosen: &str) {
         self.chrome_profiles = launchtype_services::chrome::profiles();
         self.chrome_profile = launchtype_services::chrome::existing(chosen).to_string();
-    }
-
-    /// Rescan the installed applications, less the Steam games `,` mode owns.
-    pub fn rescan_apps(&mut self) {
-        self.apps = without_steam(scan_apps());
     }
 
     /// Read the sound devices again: one may have been plugged in, or made
@@ -831,8 +827,15 @@ impl ModeController {
         results
     }
 
-    /// Installed applications. Entering the mode has normally scanned already;
-    /// the guard below covers the paths that reach the list without one.
+    fn app_items(&self, search: &str) -> Vec<Item> {
+        let (items, sound) = self.matching_apps(search);
+        if let Some(sound) = sound {
+            self.sounds.play(sound);
+        }
+        items
+    }
+
+    /// Installed applications, and the sound that goes with finding them.
     ///
     /// Matching folds accents off both sides. These names come from the OS in
     /// the OS's language — a Spanish Windows lists "Administración de equipos"
@@ -843,30 +846,25 @@ impl ModeController {
     /// mode: with hundreds of apps installed, a fuzzy search for a short name
     /// can keep a dozen rows above the one wanted. The row's id is its target,
     /// which is what the shortcut is filed under.
-    fn app_items(&mut self, search: &str) -> Vec<Item> {
-        if self.apps.is_empty() {
-            self.rescan_apps();
-        }
+    pub fn matching_apps(&self, search: &str) -> (Vec<Item>, Option<&'static str>) {
         let items: Vec<Item> = self
             .apps
-            .iter()
+            .apps()
+            .into_iter()
             .map(|app| Item {
-                name: app.name.clone(),
+                name: app.name,
                 shortcut: self.app_shortcuts.shortcuts.get(app.target.as_str()).to_string(),
                 id: app.target.as_str().to_string(),
-                kind: ItemKind::App { target: app.target.clone() },
+                kind: ItemKind::App { target: app.target },
             })
             .collect();
         if search.is_empty() {
-            return items;
+            return (items, None);
         }
         if let Some(index) = exact_shortcut_match(search, &items, |i| i.shortcut.clone()) {
-            self.sounds.play("match");
-            return vec![items[index].clone()];
+            return (vec![items[index].clone()], Some("match"));
         }
-        let results = fuzzy_search(&fold(search), items, |item| fold(&item.name));
-        self.sounds.play("type");
-        results
+        (fuzzy_search(&fold(search), items, |item| fold(&item.name)), Some("type"))
     }
 
     fn screenshot_items(&self, search: &str) -> Vec<Item> {
@@ -1322,6 +1320,29 @@ mod tests {
             labels(&mut controller),
             ["Home", "Work, me@example.com, current", "The profile Chrome used last"]
         );
+    }
+
+    #[test]
+    fn apps_are_found_by_shortcut_or_by_name_without_the_accents() {
+        use launchtype_core::apps::App;
+        let dir = tempfile::tempdir().unwrap();
+        let mut controller = controller(dir.path());
+        controller.apps = AppsCache::new(|| {
+            ["Administración de equipos", "Firefox", "Zoom"]
+                .map(|name| App { name: name.into(), target: AppTarget::Path(name.into()) })
+                .to_vec()
+        });
+        controller.app_shortcuts.set("Zoom", "f").unwrap();
+        let names = |search: &str| -> (Vec<String>, Option<&'static str>) {
+            let (items, sound) = controller.matching_apps(search);
+            (items.into_iter().map(|item| item.id).collect(), sound)
+        };
+        assert_eq!(names("").0, ["Administración de equipos", "Firefox", "Zoom"]);
+        assert_eq!(names("").1, None);
+        assert_eq!(names("f"), (vec!["Zoom".to_string()], Some("match")));
+        let (found, sound) = names("administracion");
+        assert_eq!(found[0], "Administración de equipos");
+        assert_eq!(sound, Some("type"));
     }
 
     #[test]

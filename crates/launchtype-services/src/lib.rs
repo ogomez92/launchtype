@@ -5,6 +5,7 @@
 pub mod ai;
 pub mod alerts;
 pub mod apps;
+pub mod apps_cache;
 pub mod audio_devices;
 pub mod check;
 pub mod chrome;
