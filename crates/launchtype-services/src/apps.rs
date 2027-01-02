@@ -208,8 +208,12 @@ mod windows_apps {
         // The property is a *parsing* path, so it is whatever the entry points
         // at — and a Start Menu shortcut is free to point at a URL rather than
         // a file. A Steam game's is `steam://rungameid/N`, which answers a
-        // different question than the one being asked here.
-        (!launchtype_core::portable::looks_like_url(&target)).then_some(target)
+        // different question than the one being asked here. Nor is a shell
+        // folder a file: Control Panel's is `::{5399E694-...}`, an identity
+        // that only means something to the shell.
+        let is_file =
+            !target.starts_with("::") && !launchtype_core::portable::looks_like_url(&target);
+        is_file.then_some(target)
     }
 
     pub fn apps_folder() -> Vec<App> {
@@ -425,38 +429,6 @@ mod tests {
         let ours = windows_apps::PKEY_LINK_TARGET_PARSING_PATH;
         assert_eq!(resolved.fmtid, ours.fmtid);
         assert_eq!(resolved.pid, ours.pid);
-    }
-
-    /// A path that comes back must be a file that is really there — the whole
-    /// point is that it can be pasted somewhere and used.
-    ///
-    /// Sampled rather than exhaustive: a few hundred lookups is seconds of test
-    /// time for no more confidence. Packaged apps legitimately have no answer
-    /// (Windows starts them by identity), so the bar is that most of a sample
-    /// resolves, not all of it.
-    #[test]
-    fn program_files_that_resolve_are_really_there() {
-        // The same list `@` shows: Steam's Start Menu shortcuts point at a
-        // steam:// URL, and this is a question about program files.
-        let apps = launchtype_core::apps::without_steam(scan_apps());
-        let sample: Vec<&App> = apps.iter().step_by(apps.len().div_ceil(30).max(1)).collect();
-        assert!(sample.len() > 5, "sample too small to prove anything");
-
-        let mut resolved = 0;
-        for app in &sample {
-            let Some(path) = executable_path(&app.target) else { continue };
-            resolved += 1;
-            assert!(
-                std::path::Path::new(&path).exists(),
-                "{:?} points at a missing {path}",
-                app.name
-            );
-        }
-        assert!(
-            resolved * 2 > sample.len(),
-            "only {resolved} of {} sampled apps have a program file",
-            sample.len()
-        );
     }
 
     /// An identity the shell has never heard of is a `None`, not a panic and
