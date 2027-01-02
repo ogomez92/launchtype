@@ -6,6 +6,7 @@ use std::cell::RefCell;
 use std::rc::Rc;
 use std::sync::Arc;
 
+use launchtype_core::apps::AppTarget;
 use launchtype_core::i18n::{format_args, tr, Arg};
 use launchtype_core::mode::UiMode;
 use launchtype_core::model::commands_file_label;
@@ -60,8 +61,9 @@ pub struct Shell {
     /// Commands-mode only: opens a terminal at the folder the focused
     /// command's arguments point at.
     terminal_button: Button,
-    /// Copies a command's arguments, or an app's program file — kept here so
-    /// its label can say which (see [`update_list`]).
+    /// Copy a command or its arguments, or an app's program file — kept here
+    /// so their labels can say which (see [`update_list`]).
+    copy_button: Button,
     copy_args_button: Button,
     pub list: ListBox,
     pub mode: UiMode,
@@ -169,7 +171,8 @@ pub fn build_shell(
     let button_sizer = BoxSizer::builder(Orientation::Horizontal).build();
     let add_button = Button::builder(&panel).with_label(&tr("&Add...")).build();
     let edit_button = Button::builder(&panel).with_label(&tr("&Edit...")).build();
-    let copy_button = Button::builder(&panel).with_label(&tr("&COPY...")).build();
+    let copy_button =
+        Button::builder(&panel).with_label(&copy_label(UiMode::Commands)).build();
     let delete_button = Button::builder(&panel).with_label(&tr("&Delete")).build();
     let copy_args_button =
         Button::builder(&panel).with_label(&copy_args_label(UiMode::Commands)).build();
@@ -203,6 +206,7 @@ pub fn build_shell(
         sort_choice,
         sort_filled_for: None,
         terminal_button,
+        copy_button,
         copy_args_button,
         list,
         mode: UiMode::Commands,
@@ -603,9 +607,14 @@ fn edit_clicked(shell: &SharedShell) {
     update_list(shell);
 }
 
-/// Start a new command from the selected one.
+/// Start a new command from the selected one, or copy the path of an installed
+/// app's program file: an app is not ours to duplicate.
 fn copy_clicked(shell: &SharedShell) {
     let Some(item) = selected_item(shell) else { return };
+    if let ItemKind::App { target } = &item.kind {
+        copy_program_file(&shell.borrow(), target);
+        return;
+    }
     {
         let mut s = shell.borrow_mut();
         let frame = s.frame;
@@ -780,20 +789,23 @@ fn copy_args_clicked(shell: &SharedShell) {
         }
         // An installed app has no arguments to copy, but it does have
         // the thing this button is reached for in commands mode: a
-        // path worth pasting somewhere. Speak it as well as copying
-        // it — the point is usually to check what it is.
-        ItemKind::App { target } => match apps::executable_path(target) {
-            Some(path) => {
-                clipboard::set_text(&path);
-                s.sounds.play("copy");
-                speak_now(
-                    &format_args(&tr("{path} copied"), &[("path", Arg::Str(&path))]),
-                    true,
-                );
-            }
-            None => speak_now(&tr("This app has no program file to copy"), true),
-        },
+        // path worth pasting somewhere.
+        ItemKind::App { target } => copy_program_file(&s, target),
         _ => speak_now(&tr("No arguments"), true),
+    }
+}
+
+/// Copy the path of an installed app's own program file, not of the shortcut
+/// that lists it. Speak it as well as copying it — the point is usually to
+/// check what it is.
+fn copy_program_file(s: &Shell, target: &AppTarget) {
+    match apps::executable_path(target) {
+        Some(path) => {
+            clipboard::set_text(&path);
+            s.sounds.play("copy");
+            speak_now(&format_args(&tr("{path} copied"), &[("path", Arg::Str(&path))]), true);
+        }
+        None => speak_now(&tr("This app has no program file to copy"), true),
     }
 }
 
@@ -1010,13 +1022,17 @@ pub fn update_list(shell: &SharedShell) {
         s.panel.layout();
     }
 
-    // Same button, two jobs: arguments in commands mode, the program file in
-    // apps mode. A screen reader reads the label before the press, so it has
-    // to name the one that will actually happen.
-    let copy_args_label = copy_args_label(s.mode);
-    if s.copy_args_button.get_label() != copy_args_label {
-        s.copy_args_button.set_label(&copy_args_label);
-        s.panel.layout();
+    // Same buttons, two jobs: the command or its arguments in commands mode,
+    // the program file in apps mode. A screen reader reads the label before
+    // the press, so it has to name the one that will actually happen.
+    for (button, label) in [
+        (s.copy_button, copy_label(s.mode)),
+        (s.copy_args_button, copy_args_label(s.mode)),
+    ] {
+        if button.get_label() != label {
+            button.set_label(&label);
+            s.panel.layout();
+        }
     }
 
     let value = s.edit.get_value();
@@ -1156,6 +1172,14 @@ pub fn switch_to_mode(shell: &SharedShell, new_mode: UiMode) {
     };
     update_list(shell);
     finish_entry(shell, entry);
+}
+
+/// What the copy button says it will do in `mode`. Alt+C works under both.
+fn copy_label(mode: UiMode) -> String {
+    match mode {
+        UiMode::Apps => tr("&Copy path"),
+        _ => tr("&COPY..."),
+    }
 }
 
 /// What the copy-args button says it will do in `mode`. Both labels keep the

@@ -111,6 +111,8 @@ behavioral reference: when in doubt, compare side by side on the same data.
       Steam client itself is still there
 - [ ] Applications: the Copy Args button reads "Copy program file (Alt+O)" in
       `@` and goes back to "Copy Args" on leaving; Alt+O works under both
+- [ ] Applications: the Copy button reads "Copy path" in `@` and goes back to
+      "COPY..." on leaving; Alt+C does the same as Alt+O and keeps the search
 - [ ] Applications: Alt+O on a desktop program copies and speaks its .exe
       path, and pasting it into a new command's path field runs the app; on a
       Store app it says "This app has no program file to copy" and the

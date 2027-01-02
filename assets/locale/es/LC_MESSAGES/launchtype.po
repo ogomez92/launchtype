@@ -2811,6 +2811,10 @@ msgid "Applications"
 msgstr "Aplicaciones"
 
 #: crates/launchtype-app/src/shell.rs
+msgid "&Copy path"
+msgstr "&Copiar ruta"
+
+#: crates/launchtype-app/src/shell.rs
 msgid "C&opy program file (Alt+O)"
 msgstr "C&opiar archivo del programa (Alt+O)"
 
